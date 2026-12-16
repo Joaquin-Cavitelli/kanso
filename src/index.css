@@ -1,0 +1,178 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-sans: 'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --bg-canvas: #ffffff;
+    --bg-subtle: #fafafa;
+    --ink-primary: #1a1a1a;
+    --ink-secondary: #6e6e6a;
+    --ink-muted: #9b9b96;
+    --line-hairline: #e8e8e5;
+    --sage-accent: #5e7c64;
+    --sage-accent-hover: #4d6953;
+    --sage-tint: #f2f5f2;
+    --suit-red: #b5453a;
+  }
+
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes card-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes soft-fade {
+  0% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes chip-land {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.84);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes pot-pulse {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.07);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-card-enter {
+  animation: card-enter 620ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-soft-fade {
+  animation: soft-fade 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-chip-land {
+  animation: chip-land 400ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-pot-pulse {
+  animation: pot-pulse 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 3D card flip utilities */
+.card-3d-scene {
+  perspective: 900px;
+}
+
+.card-3d-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 740ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.card-3d-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.card-3d-back {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform: rotateY(180deg);
+}
+
+/* Custom sleek range input for raise slider */
+input[type='range'].zen-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type='range'].zen-slider::-webkit-slider-runnable-track {
+  height: 2px;
+  background: #e2e2df;
+  border-radius: 999px;
+}
+
+input[type='range'].zen-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 1.5px solid #5e7c64;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+  margin-top: -10px;
+  transition: transform 150ms ease, border-color 150ms ease;
+}
+
+input[type='range'].zen-slider:active::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+
+input[type='range'].zen-slider::-moz-range-track {
+  height: 2px;
+  background: #e2e2df;
+  border-radius: 999px;
+}
+
+input[type='range'].zen-slider::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 1.5px solid #5e7c64;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-card-enter,
+  .animate-soft-fade,
+  .animate-chip-land,
+  .animate-pot-pulse {
+    animation: none !important;
+  }
+
+  .card-3d-inner {
+    transition: none !important;
+  }
+}

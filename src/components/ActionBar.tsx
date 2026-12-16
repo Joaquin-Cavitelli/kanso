@@ -1,0 +1,174 @@
+import React, { useEffect, useState } from 'react';
+import { GamePhase, Player, PlayerAction } from '../poker/types';
+import { RaiseChipsModal } from './RaiseChipsModal';
+
+interface ActionBarProps {
+  phase: GamePhase;
+  human: Player;
+  isHumanTurn: boolean;
+  isHost?: boolean;
+  activePlayerName: string;
+  currentBet: number;
+  minRaiseIncrement: number;
+  onAction: (action: PlayerAction) => void;
+  onDealNext: () => void;
+  onResetSession: () => void;
+}
+
+export const ActionBar: React.FC<ActionBarProps> = ({
+  phase,
+  human,
+  isHumanTurn,
+  isHost = true,
+  activePlayerName,
+  currentBet,
+  minRaiseIncrement,
+  onAction,
+  onDealNext,
+  onResetSession,
+}) => {
+  const [raiseOpen, setRaiseOpen] = useState(false);
+
+  const toCall = Math.max(0, currentBet - human.bet);
+  const canCheck = toCall === 0;
+  const canRaise = human.chips > toCall;
+
+  useEffect(() => {
+    if (!isHumanTurn) {
+      setRaiseOpen(false);
+    }
+  }, [isHumanTurn, phase]);
+
+  if (phase === 'IDLE') {
+    return (
+      <div className="w-full max-w-md mx-auto px-4">
+        <button
+          onClick={onDealNext}
+          className="w-full min-h-[48px] rounded-2xl bg-[#4F6D55] hover:bg-[#435D48] text-white text-[14px] font-medium tracking-wide shadow-[0_2px_10px_rgba(79,109,85,0.16)] transition-all duration-150 active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F6D55]"
+        >
+          Repartir mano
+        </button>
+      </div>
+    );
+  }
+
+  if (phase === 'SESSION_OVER') {
+    return (
+      <div className="w-full max-w-md mx-auto px-4">
+        {isHost ? (
+          <button
+            onClick={onResetSession}
+            className="w-full min-h-[48px] rounded-2xl bg-[#4F6D55] hover:bg-[#435D48] text-white text-[14px] font-medium tracking-wide shadow-[0_2px_10px_rgba(79,109,85,0.16)] transition-all duration-150 active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F6D55]"
+          >
+            Nueva partida
+          </button>
+        ) : (
+          <div className="min-h-[48px] flex items-center justify-center">
+            <span className="text-[12px] text-[#8A8A85]">
+              Esperando al anfitrión…
+            </span>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (phase === 'SHOWDOWN') {
+    return (
+      <div className="w-full max-w-md mx-auto px-4 animate-soft-fade">
+        {isHost ? (
+          <button
+            onClick={onDealNext}
+            className="w-full min-h-[48px] rounded-2xl bg-[#4F6D55] hover:bg-[#435D48] text-white text-[14px] font-medium tracking-wide shadow-[0_2px_10px_rgba(79,109,85,0.16)] transition-all duration-150 active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F6D55]"
+          >
+            Siguiente mano
+          </button>
+        ) : (
+          <div className="min-h-[48px] flex items-center justify-center">
+            <span className="text-[12px] text-[#8A8A85]">
+              Esperando la siguiente mano…
+            </span>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (!isHumanTurn) {
+    return (
+      <div className="w-full max-w-md mx-auto px-4 min-h-[48px] flex items-center justify-center">
+        <span className="text-[12px] font-normal text-[#8A8A85] tracking-wide">
+          {phase === 'RUNOUT'
+            ? 'Descubriendo cartas…'
+            : human.folded
+            ? 'Mano retirada'
+            : human.allIn
+            ? 'All-in'
+            : activePlayerName
+            ? `Turno de ${activePlayerName}…`
+            : ''}
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div className="w-full max-w-md mx-auto px-4 grid grid-cols-3 gap-2.5 animate-soft-fade">
+        <button
+          type="button"
+          onClick={() => onAction({ type: 'fold' })}
+          className="min-h-[48px] rounded-2xl bg-[#F6F6F3] hover:bg-[#ECECE7] text-[#6E6E6A] hover:text-[#1A1A1A] text-[13px] font-medium transition-all duration-150 active:scale-[0.98] whitespace-nowrap"
+        >
+          Retirarse
+        </button>
+
+        {canCheck ? (
+          <button
+            type="button"
+            onClick={() => onAction({ type: 'check' })}
+            className="min-h-[48px] rounded-2xl bg-[#EAEAE5] hover:bg-[#E0E0DA] text-[#1A1A1A] text-[13px] font-medium transition-all duration-150 active:scale-[0.98] whitespace-nowrap"
+          >
+            Pasar
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onAction({ type: 'call' })}
+            className="min-h-[48px] rounded-2xl bg-[#EAEAE5] hover:bg-[#E0E0DA] text-[#1A1A1A] text-[13px] font-medium tabular-nums transition-all duration-150 active:scale-[0.98] whitespace-nowrap px-2"
+          >
+            {toCall >= human.chips
+              ? `All-in $${human.chips.toLocaleString('es-ES')}`
+              : `Igualar $${toCall.toLocaleString('es-ES')}`}
+          </button>
+        )}
+
+        {canRaise ? (
+          <button
+            type="button"
+            onClick={() => setRaiseOpen(true)}
+            className="min-h-[48px] rounded-2xl bg-[#4F6D55] hover:bg-[#435D48] text-white text-[13px] font-medium shadow-[0_2px_10px_rgba(79,109,85,0.16)] transition-all duration-150 active:scale-[0.98] whitespace-nowrap"
+          >
+            {currentBet === 0 ? 'Apostar' : 'Subir'}
+          </button>
+        ) : (
+          <div />
+        )}
+      </div>
+
+      <RaiseChipsModal
+        open={raiseOpen}
+        isOpeningBet={currentBet === 0}
+        playerCurrentBet={human.bet}
+        playerChips={human.chips}
+        currentBet={currentBet}
+        minRaiseIncrement={minRaiseIncrement}
+        onClose={() => setRaiseOpen(false)}
+        onConfirm={(targetTotalBet) => {
+          setRaiseOpen(false);
+          onAction({ type: 'raise', amount: targetTotalBet });
+        }}
+      />
+    </>
+  );
+};
