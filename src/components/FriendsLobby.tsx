@@ -84,28 +84,28 @@ export const FriendsLobby: React.FC<FriendsLobbyProps> = ({
     const canStart = room.isHost && room.members.length >= 2;
 
     return (
-      <div className="min-h-[100dvh] w-full bg-white text-[#1A1A1A] flex flex-col justify-between px-5 sm:px-8 py-5">
+      <div className="min-h-[100dvh] w-full bg-white dark:bg-[#141513] text-[#1A1A1A] dark:text-[#F2F2EE] flex flex-col justify-between px-5 sm:px-8 py-5 transition-colors duration-200">
         <header className="w-full max-w-2xl mx-auto flex items-center justify-between h-11">
           <button
             type="button"
             onClick={onLeaveRoom}
-            className="min-h-[44px] -ml-2 px-2 inline-flex items-center gap-1.5 text-[13px] font-medium text-[#6E6E6A] hover:text-[#1A1A1A] transition-colors rounded-lg"
+            className="min-h-[44px] -ml-2 px-2 inline-flex items-center gap-1.5 text-[13px] font-medium text-[#6E6E6A] dark:text-[#A8A8A2] hover:text-[#1A1A1A] dark:hover:text-[#F2F2EE] transition-colors rounded-lg"
           >
             <ArrowLeft className="w-4 h-4" strokeWidth={1.75} />
             Salir de sala
           </button>
-          <span className="text-[12px] text-[#8A8A85] tabular-nums">
+          <span className="text-[12px] text-[#8A8A85] dark:text-[#9A9A93] tabular-nums">
             {room.members.length} / 6 jugadores
           </span>
         </header>
 
         <main className="flex-1 w-full max-w-2xl mx-auto flex flex-col md:flex-row items-center md:items-stretch justify-center gap-8 py-4 animate-soft-fade">
           {/* Left / Top: QR + Room Code */}
-          <div className="w-full md:w-1/2 flex flex-col items-center justify-center gap-4 p-6 rounded-3xl bg-[#F6F6F3]">
-            <span className="text-[11px] font-medium text-[#8A8A85] tracking-wide">
+          <div className="w-full md:w-1/2 flex flex-col items-center justify-center gap-4 p-6 rounded-3xl bg-[#F6F6F3] dark:bg-[#1E201D]">
+            <span className="text-[11px] font-medium text-[#8A8A85] dark:text-[#9A9A93] tracking-wide">
               Código de sala
             </span>
-            <p className="text-[30px] font-semibold tracking-[0.22em] text-[#1A1A1A] tabular-nums pl-[0.22em]">
+            <p className="text-[30px] font-semibold tracking-[0.22em] text-[#1A1A1A] dark:text-[#F2F2EE] tabular-nums pl-[0.22em]">
               {room.code}
             </p>
 
@@ -115,16 +115,16 @@ export const FriendsLobby: React.FC<FriendsLobbyProps> = ({
               <button
                 type="button"
                 onClick={() => handleCopy(room.code, 'code')}
-                className="min-h-[40px] px-3.5 rounded-xl bg-white text-[12px] font-medium text-[#1A1A1A] shadow-[0_1px_4px_rgba(0,0,0,0.05)] hover:bg-[#FAFAFA] inline-flex items-center gap-1.5 active:scale-[0.98] transition-all whitespace-nowrap"
+                className="min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#282B27] text-[12px] font-medium text-[#1A1A1A] dark:text-[#F2F2EE] shadow-[0_1px_4px_rgba(0,0,0,0.05)] hover:bg-[#FAFAFA] dark:hover:bg-[#323630] inline-flex items-center gap-1.5 active:scale-[0.98] transition-all whitespace-nowrap"
               >
                 {copiedType === 'code' ? (
                   <>
-                    <Check className="w-3.5 h-3.5 text-[#4F6D55]" strokeWidth={2} />
+                    <Check className="w-3.5 h-3.5 text-[#4F6D55] dark:text-[#86A98D]" strokeWidth={2} />
                     Copiado
                   </>
                 ) : (
                   <>
-                    <Copy className="w-3.5 h-3.5 text-[#6E6E6A]" strokeWidth={1.75} />
+                    <Copy className="w-3.5 h-3.5 text-[#6E6E6A] dark:text-[#A8A8A2]" strokeWidth={1.75} />
                     Copiar código
                   </>
                 )}
@@ -133,16 +133,16 @@ export const FriendsLobby: React.FC<FriendsLobbyProps> = ({
               <button
                 type="button"
                 onClick={handleShare}
-                className="min-h-[40px] px-3.5 rounded-xl bg-white text-[12px] font-medium text-[#1A1A1A] shadow-[0_1px_4px_rgba(0,0,0,0.05)] hover:bg-[#FAFAFA] inline-flex items-center gap-1.5 active:scale-[0.98] transition-all whitespace-nowrap"
+                className="min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#282B27] text-[12px] font-medium text-[#1A1A1A] dark:text-[#F2F2EE] shadow-[0_1px_4px_rgba(0,0,0,0.05)] hover:bg-[#FAFAFA] dark:hover:bg-[#323630] inline-flex items-center gap-1.5 active:scale-[0.98] transition-all whitespace-nowrap"
               >
                 {copiedType === 'link' ? (
                   <>
-                    <Check className="w-3.5 h-3.5 text-[#4F6D55]" strokeWidth={2} />
+                    <Check className="w-3.5 h-3.5 text-[#4F6D55] dark:text-[#86A98D]" strokeWidth={2} />
                     Enlace copiado
                   </>
                 ) : (
                   <>
-                    <Share2 className="w-3.5 h-3.5 text-[#6E6E6A]" strokeWidth={1.75} />
+                    <Share2 className="w-3.5 h-3.5 text-[#6E6E6A] dark:text-[#A8A8A2]" strokeWidth={1.75} />
                     Compartir
                   </>
                 )}
@@ -154,10 +154,10 @@ export const FriendsLobby: React.FC<FriendsLobbyProps> = ({
           <div className="w-full md:w-1/2 flex flex-col justify-between gap-4">
             <div className="flex flex-col gap-3">
               <div className="flex items-baseline justify-between">
-                <h2 className="text-[14px] font-semibold text-[#1A1A1A]">
+                <h2 className="text-[14px] font-semibold text-[#1A1A1A] dark:text-[#F2F2EE]">
                   Jugadores en la mesa
                 </h2>
-                <span className="text-[12px] text-[#8A8A85] tabular-nums">
+                <span className="text-[12px] text-[#8A8A85] dark:text-[#9A9A93] tabular-nums">
                   ${room.startingStack.toLocaleString('es-ES')} iniciales
                 </span>
               </div>
@@ -166,29 +166,29 @@ export const FriendsLobby: React.FC<FriendsLobbyProps> = ({
                 {room.members.map((m) => (
                   <div
                     key={m.seatIndex}
-                    className="py-2.5 px-3 rounded-2xl bg-[#F7F7F4] flex items-center justify-between gap-3"
+                    className="py-2.5 px-3 rounded-2xl bg-[#F7F7F4] dark:bg-[#1E201D] flex items-center justify-between gap-3"
                   >
                     <div className="flex items-center gap-3">
                       <div
                         className={`w-9 h-9 rounded-full flex items-center justify-center text-[13px] font-medium ${
                           m.seatIndex === room.mySeatIndex
                             ? 'bg-[#4F6D55] text-white'
-                            : 'bg-white text-[#1A1A1A]'
+                            : 'bg-white dark:bg-[#282B27] text-[#1A1A1A] dark:text-[#F2F2EE]'
                         }`}
                       >
                         {m.initial}
                       </div>
                       <div className="flex items-baseline gap-2">
-                        <span className="text-[14px] font-medium text-[#1A1A1A]">
+                        <span className="text-[14px] font-medium text-[#1A1A1A] dark:text-[#F2F2EE]">
                           {m.name}
                         </span>
                         {m.seatIndex === room.mySeatIndex && (
-                          <span className="text-[11px] text-[#8A8A85]">Tú</span>
+                          <span className="text-[11px] text-[#8A8A85] dark:text-[#9A9A93]">Tú</span>
                         )}
                       </div>
                     </div>
 
-                    <span className="text-[12px] text-[#787873]">
+                    <span className="text-[12px] text-[#787873] dark:text-[#9E9E98]">
                       {m.isHost ? 'Anfitrión' : m.connected ? 'Listo' : 'Reconectando'}
                     </span>
                   </div>
@@ -197,7 +197,9 @@ export const FriendsLobby: React.FC<FriendsLobbyProps> = ({
             </div>
 
             {errorMsg && (
-              <p className="text-[12px] text-[#B5453A] text-center">{errorMsg}</p>
+              <p className="text-[12px] text-[#B5453A] dark:text-[#E07A70] text-center">
+                {errorMsg}
+              </p>
             )}
           </div>
         </main>
@@ -208,7 +210,7 @@ export const FriendsLobby: React.FC<FriendsLobbyProps> = ({
               type="button"
               disabled={!canStart}
               onClick={onStartGame}
-              className="w-full min-h-[48px] rounded-2xl bg-[#4F6D55] hover:bg-[#435D48] disabled:bg-[#E8E8E4] disabled:text-[#8A8A85] text-white text-[14px] font-medium tracking-wide shadow-[0_2px_10px_rgba(79,109,85,0.16)] disabled:shadow-none transition-all active:scale-[0.985]"
+              className="w-full min-h-[48px] rounded-2xl bg-[#4F6D55] hover:bg-[#435D48] disabled:bg-[#E8E8E4] dark:disabled:bg-[#2C2F2B] disabled:text-[#8A8A85] dark:disabled:text-[#6E726B] text-white text-[14px] font-medium tracking-wide shadow-[0_2px_10px_rgba(79,109,85,0.16)] disabled:shadow-none transition-all active:scale-[0.985]"
             >
               {room.members.length < 2
                 ? 'Esperando al menos 1 amigo…'
@@ -216,7 +218,7 @@ export const FriendsLobby: React.FC<FriendsLobbyProps> = ({
             </button>
           ) : (
             <div className="min-h-[48px] flex items-center justify-center">
-              <span className="text-[13px] text-[#787873]">
+              <span className="text-[13px] text-[#787873] dark:text-[#9E9E98]">
                 Esperando a que el anfitrión inicie la partida…
               </span>
             </div>
@@ -231,23 +233,25 @@ export const FriendsLobby: React.FC<FriendsLobbyProps> = ({
   const canJoin = name.trim().length > 0 && roomCode.trim().length >= 4 && !connecting;
 
   return (
-    <div className="min-h-[100dvh] w-full bg-white text-[#1A1A1A] flex flex-col justify-between px-5 sm:px-8 py-5">
+    <div className="min-h-[100dvh] w-full bg-white dark:bg-[#141513] text-[#1A1A1A] dark:text-[#F2F2EE] flex flex-col justify-between px-5 sm:px-8 py-5 transition-colors duration-200">
       <header className="w-full max-w-md mx-auto flex items-center justify-between h-11">
         <button
           type="button"
           onClick={onBackHome}
-          className="min-h-[44px] -ml-2 px-2 inline-flex items-center gap-1.5 text-[13px] font-medium text-[#6E6E6A] hover:text-[#1A1A1A] transition-colors rounded-lg"
+          className="min-h-[44px] -ml-2 px-2 inline-flex items-center gap-1.5 text-[13px] font-medium text-[#6E6E6A] dark:text-[#A8A8A2] hover:text-[#1A1A1A] dark:hover:text-[#F2F2EE] transition-colors rounded-lg"
         >
           <ArrowLeft className="w-4 h-4" strokeWidth={1.75} />
           Inicio
         </button>
-        <span className="text-[14px] font-medium text-[#1A1A1A]">Mesa con amigos</span>
+        <span className="text-[14px] font-medium text-[#1A1A1A] dark:text-[#F2F2EE]">
+          Mesa con amigos
+        </span>
         <div className="w-14" />
       </header>
 
       <main className="flex-1 w-full max-w-md mx-auto flex flex-col justify-center py-6 gap-7 animate-soft-fade">
         {/* Clean segmented tabs */}
-        <div className="grid grid-cols-2 p-1 rounded-2xl bg-[#F4F4F1]">
+        <div className="grid grid-cols-2 p-1 rounded-2xl bg-[#F4F4F1] dark:bg-[#242723]">
           <button
             type="button"
             onClick={() => {
@@ -256,8 +260,8 @@ export const FriendsLobby: React.FC<FriendsLobbyProps> = ({
             }}
             className={`min-h-[40px] rounded-xl text-[13px] font-medium transition-all ${
               tab === 'create'
-                ? 'bg-white text-[#1A1A1A] shadow-[0_1px_3px_rgba(0,0,0,0.05)]'
-                : 'text-[#6E6E6A] hover:text-[#1A1A1A]'
+                ? 'bg-white dark:bg-[#1E201D] text-[#1A1A1A] dark:text-[#F2F2EE] shadow-[0_1px_3px_rgba(0,0,0,0.05)]'
+                : 'text-[#6E6E6A] dark:text-[#A8A8A2] hover:text-[#1A1A1A] dark:hover:text-[#F2F2EE]'
             }`}
           >
             Crear sala
@@ -270,8 +274,8 @@ export const FriendsLobby: React.FC<FriendsLobbyProps> = ({
             }}
             className={`min-h-[40px] rounded-xl text-[13px] font-medium transition-all ${
               tab === 'join'
-                ? 'bg-white text-[#1A1A1A] shadow-[0_1px_3px_rgba(0,0,0,0.05)]'
-                : 'text-[#6E6E6A] hover:text-[#1A1A1A]'
+                ? 'bg-white dark:bg-[#1E201D] text-[#1A1A1A] dark:text-[#F2F2EE] shadow-[0_1px_3px_rgba(0,0,0,0.05)]'
+                : 'text-[#6E6E6A] dark:text-[#A8A8A2] hover:text-[#1A1A1A] dark:hover:text-[#F2F2EE]'
             }`}
           >
             Entrar con código
@@ -291,7 +295,7 @@ export const FriendsLobby: React.FC<FriendsLobbyProps> = ({
         >
           {/* Player Name */}
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="player-name" className="text-[12px] font-medium text-[#6E6E6A]">
+            <label htmlFor="player-name" className="text-[12px] font-medium text-[#6E6E6A] dark:text-[#A8A8A2]">
               Tu nombre
             </label>
             <input
@@ -304,13 +308,15 @@ export const FriendsLobby: React.FC<FriendsLobbyProps> = ({
                 if (errorMsg) onClearError();
               }}
               placeholder="Ej. Sofía"
-              className="w-full min-h-[48px] px-4 rounded-2xl bg-[#F4F4F1] focus:bg-[#ECECE8] text-[15px] text-[#1A1A1A] placeholder:text-[#A8A8A2] focus:outline-none transition-colors"
+              className="w-full min-h-[48px] px-4 rounded-2xl bg-[#F4F4F1] dark:bg-[#242723] focus:bg-[#ECECE8] dark:focus:bg-[#2C302B] text-[15px] text-[#1A1A1A] dark:text-[#F2F2EE] placeholder:text-[#A8A8A2] dark:placeholder:text-[#686B65] focus:outline-none transition-colors"
             />
           </div>
 
           {tab === 'create' ? (
             <div className="flex flex-col gap-1.5">
-              <span className="text-[12px] font-medium text-[#6E6E6A]">Fichas iniciales</span>
+              <span className="text-[12px] font-medium text-[#6E6E6A] dark:text-[#A8A8A2]">
+                Fichas iniciales
+              </span>
               <div className="grid grid-cols-2 gap-2.5">
                 {([1000, 2500] as const).map((stack) => (
                   <button
@@ -320,7 +326,7 @@ export const FriendsLobby: React.FC<FriendsLobbyProps> = ({
                     className={`min-h-[48px] rounded-2xl text-[14px] font-medium tabular-nums transition-all active:scale-[0.98] ${
                       startingStack === stack
                         ? 'bg-[#4F6D55] text-white shadow-[0_2px_10px_rgba(79,109,85,0.16)]'
-                        : 'bg-[#F4F4F1] text-[#6E6E6A] hover:bg-[#EAEAE5] hover:text-[#1A1A1A]'
+                        : 'bg-[#F4F4F1] dark:bg-[#242723] text-[#6E6E6A] dark:text-[#A8A8A2] hover:bg-[#EAEAE5] dark:hover:bg-[#2E322D] hover:text-[#1A1A1A] dark:hover:text-[#F2F2EE]'
                     }`}
                   >
                     ${stack.toLocaleString('es-ES')}
@@ -330,7 +336,7 @@ export const FriendsLobby: React.FC<FriendsLobbyProps> = ({
             </div>
           ) : (
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="room-code" className="text-[12px] font-medium text-[#6E6E6A]">
+              <label htmlFor="room-code" className="text-[12px] font-medium text-[#6E6E6A] dark:text-[#A8A8A2]">
                 Código de sala
               </label>
               <div className="flex items-center gap-2">
@@ -344,15 +350,15 @@ export const FriendsLobby: React.FC<FriendsLobbyProps> = ({
                     if (errorMsg) onClearError();
                   }}
                   placeholder="K4N9"
-                  className="flex-1 min-h-[48px] px-4 rounded-2xl bg-[#F4F4F1] focus:bg-[#ECECE8] text-[16px] font-semibold tracking-[0.18em] uppercase text-[#1A1A1A] placeholder:text-[#A8A8A2] placeholder:tracking-[0.18em] focus:outline-none transition-colors tabular-nums"
+                  className="flex-1 min-h-[48px] px-4 rounded-2xl bg-[#F4F4F1] dark:bg-[#242723] focus:bg-[#ECECE8] dark:focus:bg-[#2C302B] text-[16px] font-semibold tracking-[0.18em] uppercase text-[#1A1A1A] dark:text-[#F2F2EE] placeholder:text-[#A8A8A2] dark:placeholder:text-[#686B65] placeholder:tracking-[0.18em] focus:outline-none transition-colors tabular-nums"
                 />
                 <button
                   type="button"
                   onClick={() => setScannerOpen(true)}
-                  className="min-h-[48px] px-4 rounded-2xl bg-[#F4F4F1] hover:bg-[#EAEAE5] text-[#1A1A1A] text-[13px] font-medium inline-flex items-center gap-1.5 active:scale-[0.98] transition-all whitespace-nowrap shrink-0"
+                  className="min-h-[48px] px-4 rounded-2xl bg-[#F4F4F1] dark:bg-[#242723] hover:bg-[#EAEAE5] dark:hover:bg-[#2E322D] text-[#1A1A1A] dark:text-[#F2F2EE] text-[13px] font-medium inline-flex items-center gap-1.5 active:scale-[0.98] transition-all whitespace-nowrap shrink-0"
                   aria-label="Escanear código QR"
                 >
-                  <QrCode className="w-4 h-4 text-[#4F6D55]" strokeWidth={1.75} />
+                  <QrCode className="w-4 h-4 text-[#4F6D55] dark:text-[#86A98D]" strokeWidth={1.75} />
                   <span>QR</span>
                 </button>
               </div>
@@ -360,7 +366,7 @@ export const FriendsLobby: React.FC<FriendsLobbyProps> = ({
           )}
 
           {errorMsg && (
-            <p className="text-[12px] text-[#B5453A] text-center animate-soft-fade">
+            <p className="text-[12px] text-[#B5453A] dark:text-[#E07A70] text-center animate-soft-fade">
               {errorMsg}
             </p>
           )}
@@ -368,7 +374,7 @@ export const FriendsLobby: React.FC<FriendsLobbyProps> = ({
           <button
             type="submit"
             disabled={tab === 'create' ? !canCreate : !canJoin}
-            className="w-full min-h-[48px] mt-1 rounded-2xl bg-[#4F6D55] hover:bg-[#435D48] disabled:bg-[#E8E8E4] disabled:text-[#8A8A85] text-white text-[14px] font-medium tracking-wide shadow-[0_2px_10px_rgba(79,109,85,0.16)] disabled:shadow-none transition-all active:scale-[0.985]"
+            className="w-full min-h-[48px] mt-1 rounded-2xl bg-[#4F6D55] hover:bg-[#435D48] disabled:bg-[#E8E8E4] dark:disabled:bg-[#2C2F2B] disabled:text-[#8A8A85] dark:disabled:text-[#6E726B] text-white text-[14px] font-medium tracking-wide shadow-[0_2px_10px_rgba(79,109,85,0.16)] disabled:shadow-none transition-all active:scale-[0.985]"
           >
             {connecting
               ? 'Conectando…'
@@ -380,7 +386,7 @@ export const FriendsLobby: React.FC<FriendsLobbyProps> = ({
       </main>
 
       <footer className="w-full max-w-md mx-auto text-center pb-[max(8px,env(safe-area-inset-bottom))]">
-        <span className="text-[11px] text-[#9B9B96]">
+        <span className="text-[11px] text-[#9B9B96] dark:text-[#767670]">
           Hasta 6 jugadores · Ciegas $10 / $20
         </span>
       </footer>

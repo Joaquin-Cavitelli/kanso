@@ -166,7 +166,7 @@ export const RaiseChipsModal: React.FC<RaiseChipsModalProps> = ({
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1A1A1A]/25 backdrop-blur-[2px] transition-opacity duration-380 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+      className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1A1A1A]/25 dark:bg-black/55 backdrop-blur-[2px] transition-opacity duration-380 ease-[cubic-bezier(0.22,1,0.36,1)] ${
         visible ? 'opacity-100' : 'opacity-0 pointer-events-none'
       }`}
       onClick={onClose}
@@ -176,7 +176,7 @@ export const RaiseChipsModal: React.FC<RaiseChipsModalProps> = ({
     >
       <div
         ref={modalRef}
-        className={`relative w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl p-5 pb-[max(20px,env(safe-area-inset-bottom))] flex flex-col gap-5 shadow-[0_16px_48px_rgba(0,0,0,0.10)] overflow-hidden transition-transform duration-400 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`relative w-full sm:max-w-md bg-white dark:bg-[#1E201D] rounded-t-3xl sm:rounded-3xl p-5 pb-[max(20px,env(safe-area-inset-bottom))] flex flex-col gap-5 shadow-[0_16px_48px_rgba(0,0,0,0.10)] overflow-hidden transition-transform duration-400 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           visible ? 'translate-y-0' : 'translate-y-full sm:translate-y-12'
         }`}
         onClick={(e) => e.stopPropagation()}
@@ -206,10 +206,10 @@ export const RaiseChipsModal: React.FC<RaiseChipsModalProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between">
           <div className="flex flex-col">
-            <h2 className="text-[15px] font-semibold tracking-tight text-[#1A1A1A]">
+            <h2 className="text-[15px] font-semibold tracking-tight text-[#1A1A1A] dark:text-[#F2F2EE]">
               {isOpeningBet ? 'Apostar' : 'Subir apuesta'}
             </h2>
-            <span className="text-[11px] text-[#8A8A85] tabular-nums">
+            <span className="text-[11px] text-[#8A8A85] dark:text-[#9A9A93] tabular-nums">
               Disponible: ${remainingStack.toLocaleString('es-ES')}
               {!isOpeningBet && currentBet > 0
                 ? ` · En mesa $${currentBet.toLocaleString('es-ES')}`
@@ -219,7 +219,7 @@ export const RaiseChipsModal: React.FC<RaiseChipsModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-[#6E6E6A] hover:text-[#1A1A1A] rounded-lg"
+            className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-[#6E6E6A] dark:text-[#A8A8A2] hover:text-[#1A1A1A] dark:hover:text-[#F2F2EE] rounded-lg"
             aria-label="Cerrar"
           >
             <X className="w-4 h-4" strokeWidth={1.75} />
@@ -229,14 +229,14 @@ export const RaiseChipsModal: React.FC<RaiseChipsModalProps> = ({
         {/* Mini-table inside modal where chips accumulate */}
         <div
           ref={miniTableRef}
-          className="w-full h-36 rounded-[36px] bg-[#F6F6F3] flex flex-col items-center justify-center gap-2 px-4 relative overflow-hidden"
+          className="w-full h-36 rounded-[36px] bg-[#F6F6F3] dark:bg-[#262925] flex flex-col items-center justify-center gap-2 px-4 relative overflow-hidden"
         >
           {stacks.length === 0 ? (
             <div className="flex flex-col items-center gap-1 text-center">
-              <span className="text-[13px] text-[#9B9B96]">
+              <span className="text-[13px] text-[#9B9B96] dark:text-[#9E9E98]">
                 Toca las fichas para acumular
               </span>
-              <span className="text-[11px] text-[#B0B0AA] tabular-nums">
+              <span className="text-[11px] text-[#B0B0AA] dark:text-[#767670] tabular-nums">
                 Mínimo ${minAddable.toLocaleString('es-ES')}
               </span>
             </div>
@@ -262,7 +262,7 @@ export const RaiseChipsModal: React.FC<RaiseChipsModalProps> = ({
                         </div>
                       ))}
                       {count > 1 && (
-                        <span className="absolute -top-4 text-[10px] font-medium text-[#6E6E6A] tabular-nums">
+                        <span className="absolute -top-4 text-[10px] font-medium text-[#6E6E6A] dark:text-[#A8A8A2] tabular-nums">
                           ×{count}
                         </span>
                       )}
@@ -272,11 +272,11 @@ export const RaiseChipsModal: React.FC<RaiseChipsModalProps> = ({
               </div>
 
               <div className="flex items-baseline gap-2">
-                <span className="text-[18px] font-semibold text-[#1A1A1A] tabular-nums">
+                <span className="text-[18px] font-semibold text-[#1A1A1A] dark:text-[#F2F2EE] tabular-nums">
                   +${totalAdded.toLocaleString('es-ES')}
                 </span>
                 {playerCurrentBet > 0 && (
-                  <span className="text-[11px] text-[#787873] tabular-nums">
+                  <span className="text-[11px] text-[#787873] dark:text-[#9E9E98] tabular-nums">
                     (Total ${targetTotalBet.toLocaleString('es-ES')})
                   </span>
                 )}
@@ -291,7 +291,7 @@ export const RaiseChipsModal: React.FC<RaiseChipsModalProps> = ({
             type="button"
             disabled={chipsAdded.length === 0}
             onClick={handleUndo}
-            className="min-h-[36px] px-2.5 -ml-2 rounded-xl inline-flex items-center gap-1.5 text-[12px] font-medium text-[#6E6E6A] hover:text-[#1A1A1A] disabled:opacity-30 transition-all"
+            className="min-h-[36px] px-2.5 -ml-2 rounded-xl inline-flex items-center gap-1.5 text-[12px] font-medium text-[#6E6E6A] dark:text-[#A8A8A2] hover:text-[#1A1A1A] dark:hover:text-[#F2F2EE] disabled:opacity-30 transition-all"
           >
             <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />
             Deshacer
@@ -299,7 +299,7 @@ export const RaiseChipsModal: React.FC<RaiseChipsModalProps> = ({
 
           <span
             className={`text-[11px] tabular-nums font-medium ${
-              isLegal ? 'text-[#4D6953]' : 'text-[#8A8A85]'
+              isLegal ? 'text-[#4D6953] dark:text-[#86A98D]' : 'text-[#8A8A85] dark:text-[#9A9A93]'
             }`}
           >
             {isAllIn
@@ -313,7 +313,7 @@ export const RaiseChipsModal: React.FC<RaiseChipsModalProps> = ({
             type="button"
             disabled={remainingStack <= 0}
             onClick={handleAllIn}
-            className="min-h-[36px] px-3 -mr-2 rounded-xl text-[12px] font-medium text-[#4F6D55] hover:bg-[#F2F5F2] disabled:opacity-30 transition-all"
+            className="min-h-[36px] px-3 -mr-2 rounded-xl text-[12px] font-medium text-[#4F6D55] dark:text-[#86A98D] hover:bg-[#F2F5F2] dark:hover:bg-[#273129] disabled:opacity-30 transition-all"
           >
             Todo
           </button>
@@ -346,7 +346,7 @@ export const RaiseChipsModal: React.FC<RaiseChipsModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[48px] rounded-2xl bg-[#F4F4F1] hover:bg-[#EAEAE5] text-[#1A1A1A] text-[13px] font-medium active:scale-[0.98] transition-all"
+            className="min-h-[48px] rounded-2xl bg-[#F4F4F1] dark:bg-[#282B27] hover:bg-[#EAEAE5] dark:hover:bg-[#323630] text-[#1A1A1A] dark:text-[#F2F2EE] text-[13px] font-medium active:scale-[0.98] transition-all"
           >
             Cancelar
           </button>
@@ -354,7 +354,7 @@ export const RaiseChipsModal: React.FC<RaiseChipsModalProps> = ({
             type="button"
             disabled={!isLegal}
             onClick={() => onConfirm(targetTotalBet)}
-            className="col-span-2 min-h-[48px] rounded-2xl bg-[#4F6D55] hover:bg-[#435D48] disabled:bg-[#E2E2DE] disabled:text-[#8A8A85] text-white text-[14px] font-medium tabular-nums active:scale-[0.985] transition-all"
+            className="col-span-2 min-h-[48px] rounded-2xl bg-[#4F6D55] hover:bg-[#435D48] disabled:bg-[#E2E2DE] dark:disabled:bg-[#2C2F2B] disabled:text-[#8A8A85] dark:disabled:text-[#6E726B] text-white text-[14px] font-medium tabular-nums active:scale-[0.985] transition-all"
           >
             {isLegal
               ? isAllIn

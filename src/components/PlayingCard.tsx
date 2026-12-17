@@ -55,6 +55,8 @@ interface PlayingCardProps {
   selected?: boolean;
   onClick?: () => void;
   delayMs?: number;
+  enterDelayMs?: number;
+  skipEnterAnimation?: boolean;
 }
 
 export const PlayingCard: React.FC<PlayingCardProps> = ({
@@ -67,23 +69,25 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
   selected = false,
   onClick,
   delayMs = 0,
+  enterDelayMs,
+  skipEnterAnimation = false,
 }) => {
   const dimensionsClass = {
     xs: 'w-8 h-11',
-    sm: 'w-[50px] h-[72px] sm:w-[62px] sm:h-[88px] md:w-[68px] md:h-[96px]',
+    sm: 'w-[56px] h-[80px] sm:w-[68px] sm:h-[98px] md:w-[76px] md:h-[108px]',
     lg: 'w-[68px] h-[96px] sm:w-[76px] sm:h-[108px]',
   }[size];
 
   const radiusClass = {
     xs: 'rounded-[6px]',
-    sm: 'rounded-[9px]',
+    sm: 'rounded-[10px]',
     lg: 'rounded-[11px]',
   }[size];
 
   if (empty) {
     return (
       <div
-        className={`${dimensionsClass} ${radiusClass} bg-[#F5F5F2]/85 transition-opacity duration-500`}
+        className={`${dimensionsClass} ${radiusClass} bg-[#F5F5F2]/85 dark:bg-[#222521]/85 transition-opacity duration-500`}
         aria-hidden="true"
       />
     );
@@ -97,24 +101,20 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
 
   const cornerText =
     size === 'xs'
-      ? 'text-[10px] leading-none'
+      ? 'text-[11px] leading-none'
       : size === 'sm'
-      ? 'text-[12px] sm:text-[13px] leading-none'
-      : 'text-[15px] sm:text-[16px] leading-none';
-
-  const cornerSuitSize =
-    size === 'xs'
-      ? 'w-2 h-2'
-      : size === 'sm'
-      ? 'w-2.5 h-2.5 sm:w-3 sm:h-3'
-      : 'w-3 h-3 sm:w-3.5 sm:h-3.5';
+      ? 'text-[15px] sm:text-[17px] md:text-[18px] leading-none'
+      : 'text-[17px] sm:text-[19px] leading-none';
 
   const centerSuitSize =
     size === 'xs'
       ? 'w-3.5 h-3.5'
       : size === 'sm'
-      ? 'w-5 h-5 sm:w-6 sm:h-6'
+      ? 'w-6 h-6 sm:w-7 sm:h-7 md:w-8 md:h-8'
       : 'w-7 h-7 sm:w-8 sm:h-8';
+
+  const centerSuitOffset =
+    size === 'xs' ? 'pt-2.5' : size === 'sm' ? 'pt-2.5 sm:pt-3' : 'pt-3';
 
   const interactiveClasses =
     !isFaceDown && onClick
@@ -129,9 +129,7 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
       : ''
     : '';
 
-  const frontShadowClasses = highlighted
-    ? 'shadow-[0_14px_28px_rgba(0,0,0,0.14)]'
-    : selected
+  const frontShadowClasses = selected
     ? 'shadow-[0_8px_20px_rgba(0,0,0,0.09)]'
     : dimmed
     ? 'shadow-[0_1px_5px_rgba(0,0,0,0.045)]'
@@ -141,6 +139,7 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
     !isFaceDown && onClick ? 'hover:shadow-[0_4px_14px_rgba(0,0,0,0.09)]' : '';
 
   const inkFadeClass = `transition-opacity duration-600 ${dimmed ? 'opacity-25' : 'opacity-100'}`;
+  const computedEnterDelay = enterDelayMs ?? delayMs;
 
   return (
     <div
@@ -157,8 +156,10 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
             }
           : undefined
       }
-      style={{ animationDelay: `${delayMs}ms` }}
-      className={`card-3d-scene ${dimensionsClass} ${liftClasses} ${interactiveClasses} animate-card-enter relative select-none transition-transform duration-600 ease-[cubic-bezier(0.22,1,0.36,1)]`}
+      style={skipEnterAnimation ? undefined : { animationDelay: `${computedEnterDelay}ms` }}
+      className={`card-3d-scene ${dimensionsClass} ${liftClasses} ${interactiveClasses} ${
+        skipEnterAnimation ? '' : 'animate-card-enter'
+      } relative select-none transition-transform duration-600 ease-[cubic-bezier(0.22,1,0.36,1)]`}
       aria-label={isFaceDown ? 'Carta boca abajo' : `${rankStr} de ${card?.suit}`}
     >
       <div
@@ -168,42 +169,35 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
           transitionDelay: isFaceDown ? '0ms' : `${delayMs}ms`,
         }}
       >
-        {/* Front face (pure white, ink fades when dimmed) */}
+        {/* Front face: pure white, single rank top-left + single center suit */}
         <div
-          className={`card-3d-face ${radiusClass} bg-white ${frontShadowClasses} ${hoverFrontClass} flex flex-col justify-between p-1.5 sm:p-2 transition-shadow duration-600 ease-[cubic-bezier(0.22,1,0.36,1)]`}
+          style={{ zIndex: isFaceDown ? 1 : 2 }}
+          className={`card-3d-face ${radiusClass} bg-white ${frontShadowClasses} ${hoverFrontClass} flex flex-col p-1.5 sm:p-2 transition-shadow duration-600 ease-[cubic-bezier(0.22,1,0.36,1)]`}
         >
           {card && (
             <>
-              <div className={`flex flex-col items-center self-start ${colorClass} ${inkFadeClass}`}>
+              <div className={`flex items-start self-start ${colorClass} ${inkFadeClass}`}>
                 <span className={`${cornerText} font-semibold tracking-tight`}>{rankStr}</span>
-                <SuitGlyph suit={card.suit} className={`${cornerSuitSize} mt-0.5`} />
               </div>
 
               <div
-                className={`absolute inset-0 flex items-center justify-center pointer-events-none ${colorClass} ${inkFadeClass}`}
+                className={`absolute inset-0 flex items-center justify-center pointer-events-none ${centerSuitOffset} ${colorClass} ${inkFadeClass}`}
               >
                 <SuitGlyph suit={card.suit} className={`${centerSuitSize} opacity-90`} />
               </div>
-
-              {size === 'lg' && (
-                <div
-                  className={`flex flex-col items-center self-end rotate-180 ${colorClass} transition-opacity duration-600 ${
-                    dimmed ? 'opacity-20' : 'opacity-75'
-                  }`}
-                >
-                  <span className="text-[11px] leading-none font-medium tracking-tight">
-                    {rankStr}
-                  </span>
-                </div>
-              )}
             </>
           )}
         </div>
 
         {/* Back face (deep charcoal with Zen Ensō mark) */}
         <div
-          className={`card-3d-back ${radiusClass} bg-[#2A2B28] flex items-center justify-center transition-all duration-500 ${
-            dimmed ? 'opacity-30 shadow-none' : 'opacity-100 shadow-[0_3px_10px_rgba(0,0,0,0.14)]'
+          style={{ zIndex: isFaceDown ? 2 : 1 }}
+          className={`card-3d-back ${radiusClass} bg-[#2A2B28] dark:bg-[#2C2F2B] ring-1 ring-inset ring-white/12 dark:ring-white/15 flex items-center justify-center transition-opacity duration-500 ${
+            dimmed
+              ? 'opacity-30 shadow-none'
+              : isFaceDown
+              ? 'opacity-100 shadow-[0_2px_8px_rgba(0,0,0,0.12)]'
+              : 'opacity-100 shadow-none'
           }`}
           aria-hidden={!isFaceDown}
         >

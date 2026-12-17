@@ -30,6 +30,33 @@ export interface HandEvaluation {
 
 export type BotStyle = 'calm' | 'balanced' | 'intuitive';
 
+export type SpadeRating = 0 | 1 | 2 | 3 | 4 | 5;
+
+export interface BotAttributes {
+  agresividad: SpadeRating;
+  riesgo: SpadeRating; // Preferencia por reducir riesgos (mayor = más cauteloso)
+  blufeo: SpadeRating;
+  lectura: SpadeRating;
+  analitico: SpadeRating;
+}
+
+export interface BotProfile {
+  id: string;
+  name: string;
+  initial: string;
+  archetype: string;
+  bio: string;
+  difficulty: Difficulty;
+  attributes: BotAttributes;
+}
+
+export interface PlayerStats {
+  hands: number;
+  aggressiveActions: number;
+  calls: number;
+  folds: number;
+}
+
 export type LastActionType =
   | 'Pasar'
   | 'Igualar'
@@ -47,6 +74,8 @@ export interface Player {
   initial: string;
   isHuman: boolean;
   style?: BotStyle;
+  botProfile?: BotProfile;
+  stats?: PlayerStats;
   chips: number;
   holeCards: Card[];
   hasHiddenCards?: boolean;
@@ -77,6 +106,7 @@ export interface WinnerSummary {
   handName: string;
   winningCardIds: string[];
   wonByFold: boolean;
+  isMainPotWinner?: boolean;
 }
 
 export type Difficulty = 'easy' | 'normal' | 'hard';
@@ -99,6 +129,7 @@ export interface PokerGameState {
   winners: WinnerSummary[];
   statusNote: string;
   difficulty?: Difficulty;
+  awaitingNextStreet?: boolean;
 }
 
 export type PlayerAction =

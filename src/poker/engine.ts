@@ -1,6 +1,6 @@
-import { evaluateBestHand, evaluatePreflopStrength } from './evaluator.ts';
+import { decideBotActionWithProfile, selectRandomBots } from './bots.ts';
+import { evaluateBestHand } from './evaluator.ts';
 import {
-  BotStyle,
   Card,
   Difficulty,
   GamePhase,
@@ -18,6 +18,33 @@ const RANKS: Rank[] = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
 export const INITIAL_STACK = 1000;
 export const SMALL_BLIND = 10;
 export const BIG_BLIND = 20;
+export const HANDS_PER_BLIND_LEVEL = 5;
+
+const BLIND_LEVELS: Array<{ smallBlind: number; bigBlind: number }> = [
+  { smallBlind: 10, bigBlind: 20 },
+  { smallBlind: 15, bigBlind: 30 },
+  { smallBlind: 25, bigBlind: 50 },
+  { smallBlind: 40, bigBlind: 80 },
+  { smallBlind: 60, bigBlind: 120 },
+  { smallBlind: 100, bigBlind: 200 },
+  { smallBlind: 150, bigBlind: 300 },
+  { smallBlind: 200, bigBlind: 400 },
+  { smallBlind: 300, bigBlind: 600 },
+  { smallBlind: 500, bigBlind: 1000 },
+];
+
+export function getBlindsForHand(handNumber: number): {
+  smallBlind: number;
+  bigBlind: number;
+  level: number;
+} {
+  const safeHand = Math.max(1, handNumber);
+  const level = Math.min(
+    BLIND_LEVELS.length - 1,
+    Math.floor((safeHand - 1) / HANDS_PER_BLIND_LEVEL)
+  );
+  return { ...BLIND_LEVELS[level], level };
+}
 
 export function createShuffledDeck(): Card[] {
   const deck: Card[] = [];
@@ -33,22 +60,26 @@ export function createShuffledDeck(): Card[] {
   return deck;
 }
 
-const BOT_ROSTER: Array<{ name: string; initial: string; style: BotStyle }> = [
-  { name: 'Kenji', initial: 'K', style: 'calm' },
-  { name: 'Sora', initial: 'S', style: 'balanced' },
-  { name: 'Hana', initial: 'H', style: 'intuitive' },
-  { name: 'Ren', initial: 'R', style: 'calm' },
-  { name: 'Mei', initial: 'M', style: 'balanced' },
-];
-
-export function createInitialPlayers(opponentCount = 3): Player[] {
+export function createInitialPlayers(
+  opponentCount = 3,
+  difficulty: Difficulty = 'normal'
+): Player[] {
   const count = Math.max(1, Math.min(5, opponentCount));
-  const bots: Player[] = BOT_ROSTER.slice(0, count).map((bot, idx) => ({
+  const selectedBots = selectRandomBots(count, difficulty);
+
+  const bots: Player[] = selectedBots.map((bot, idx) => ({
     id: idx + 1,
     name: bot.name,
     initial: bot.initial,
     isHuman: false,
-    style: bot.style,
+    style:
+      bot.attributes.agresividad >= 4
+        ? 'intuitive'
+        : bot.attributes.riesgo >= 4
+        ? 'calm'
+        : 'balanced',
+    botProfile: bot,
+    stats: { hands: 0, aggressiveActions: 0, calls: 0, folds: 0 },
     chips: INITIAL_STACK,
     holeCards: [],
     bet: 0,
@@ -66,6 +97,7 @@ export function createInitialPlayers(opponentCount = 3): Player[] {
       name: 'Tú',
       initial: 'T',
       isHuman: true,
+      stats: { hands: 0, aggressiveActions: 0, calls: 0, folds: 0 },
       chips: INITIAL_STACK,
       holeCards: [],
       bet: 0,
@@ -84,7 +116,7 @@ export function createInitialGameState(
   opponentCount = 3,
   difficulty: Difficulty = 'normal'
 ): PokerGameState {
-  const players = createInitialPlayers(opponentCount);
+  const players = createInitialPlayers(opponentCount, difficulty);
   return {
     phase: 'IDLE',
     handNumber: 0,
@@ -103,6 +135,7 @@ export function createInitialGameState(
     winners: [],
     statusNote: '',
     difficulty,
+    awaitingNextStreet: false,
   };
 }
 
@@ -143,6 +176,7 @@ export function createMultiplayerGameState(
     bigBlind: BIG_BLIND,
     winners: [],
     statusNote: '',
+    awaitingNextStreet: false,
   };
 }
 
@@ -179,17 +213,22 @@ export function startNextHand(
   prevState: PokerGameState,
   options: StartHandOptions = {}
 ): PokerGameState {
-  const players: Player[] = prevState.players.map((p) => ({
-    ...p,
-    holeCards: [],
-    bet: 0,
-    totalContributed: 0,
-    folded: p.chips <= 0,
-    allIn: false,
-    eliminated: p.chips <= 0,
-    hasActed: false,
-    lastAction: null,
-  }));
+  const players: Player[] = prevState.players.map((p) => {
+    const isElim = p.chips <= 0;
+    const prevStats = p.stats ?? { hands: 0, aggressiveActions: 0, calls: 0, folds: 0 };
+    return {
+      ...p,
+      holeCards: [],
+      bet: 0,
+      totalContributed: 0,
+      folded: isElim,
+      allIn: false,
+      eliminated: isElim,
+      hasActed: false,
+      lastAction: null,
+      stats: isElim ? prevStats : { ...prevStats, hands: prevStats.hands + 1 },
+    };
+  });
 
   const activePlayers = players.filter((p) => !p.eliminated);
 
@@ -239,8 +278,14 @@ export function startNextHand(
     }
   }
 
-  const sbPosted = postBlind(players[sbIndex], SMALL_BLIND, 'Ciega P.');
-  const bbPosted = postBlind(players[bbIndex], BIG_BLIND, 'Ciega G.');
+  const nextHandNumber = prevState.handNumber + 1;
+  const { smallBlind, bigBlind } = getBlindsForHand(nextHandNumber);
+  const blindsIncreased =
+    prevState.handNumber > 0 &&
+    (smallBlind !== prevState.smallBlind || bigBlind !== prevState.bigBlind);
+
+  const sbPosted = postBlind(players[sbIndex], smallBlind, 'Ciega P.');
+  const bbPosted = postBlind(players[bbIndex], bigBlind, 'Ciega G.');
   const pot = sbPosted + bbPosted;
   const currentBet = Math.max(players[sbIndex].bet, players[bbIndex].bet);
 
@@ -255,7 +300,7 @@ export function startNextHand(
     return {
       ...prevState,
       phase: 'RUNOUT',
-      handNumber: prevState.handNumber + 1,
+      handNumber: nextHandNumber,
       players,
       deck,
       communityCards: [],
@@ -265,7 +310,9 @@ export function startNextHand(
       bigBlindIndex: bbIndex,
       activePlayerIndex: -1,
       currentBet,
-      minRaiseIncrement: BIG_BLIND,
+      minRaiseIncrement: bigBlind,
+      smallBlind,
+      bigBlind,
       winners: [],
       statusNote: 'Todos all-in',
     };
@@ -274,7 +321,7 @@ export function startNextHand(
   return {
     ...prevState,
     phase: 'PREFLOP',
-    handNumber: prevState.handNumber + 1,
+    handNumber: nextHandNumber,
     players,
     deck,
     communityCards: [],
@@ -284,9 +331,12 @@ export function startNextHand(
     bigBlindIndex: bbIndex,
     activePlayerIndex: firstActor,
     currentBet,
-    minRaiseIncrement: SMALL_BLIND,
+    minRaiseIncrement: bigBlind,
+    smallBlind,
+    bigBlind,
     winners: [],
-    statusNote: '',
+    statusNote: blindsIncreased ? `Suben las ciegas: $${smallBlind} / $${bigBlind}` : '',
+    awaitingNextStreet: false,
   };
 }
 
@@ -310,6 +360,7 @@ function resolveFoldWin(state: PokerGameState, players: Player[]): PokerGameStat
     phase: 'SHOWDOWN',
     players,
     activePlayerIndex: -1,
+    awaitingNextStreet: false,
     winners: [summary],
     statusNote: `${winner.name} gana $${state.pot.toLocaleString('es-ES')}`,
   };
@@ -328,10 +379,17 @@ export function resolveShowdown(state: PokerGameState): PokerGameState {
   ).sort((a, b) => a - b);
 
   const payouts = new Map<number, number>();
+  const mainPotWinnerIds = new Set<number>();
   const evaluations = new Map<number, ReturnType<typeof evaluateBestHand>>();
 
   for (const player of contenders) {
     evaluations.set(player.id, evaluateBestHand([...player.holeCards, ...state.communityCards]));
+  }
+
+  let topContenderScore = -1;
+  for (const p of contenders) {
+    const sc = evaluations.get(p.id)?.score ?? 0;
+    if (sc > topContenderScore) topContenderScore = sc;
   }
 
   let prevLevel = 0;
@@ -344,7 +402,10 @@ export function resolveShowdown(state: PokerGameState): PokerGameState {
     }
 
     const eligible = contenders.filter((p) => p.totalContributed >= level);
-    if (eligible.length > 0 && sliceAmount > 0) {
+    if (eligible.length === 1 && sliceAmount > 0) {
+      // Uncalled excess bet: return directly to the contributor without marking as a showdown pot win
+      eligible[0].chips += sliceAmount;
+    } else if (eligible.length >= 2 && sliceAmount > 0) {
       let bestScore = -1;
       let sliceWinners: Player[] = [];
       for (const p of eligible) {
@@ -355,6 +416,12 @@ export function resolveShowdown(state: PokerGameState): PokerGameState {
           sliceWinners = [p];
         } else if (score === bestScore) {
           sliceWinners.push(p);
+        }
+      }
+
+      if (bestScore === topContenderScore) {
+        for (const w of sliceWinners) {
+          mainPotWinnerIds.add(w.id);
         }
       }
 
@@ -392,24 +459,38 @@ export function resolveShowdown(state: PokerGameState): PokerGameState {
       handName: evalRes ? evalRes.categoryName : '',
       winningCardIds: evalRes ? evalRes.bestCards.map((c) => c.id) : [],
       wonByFold: false,
+      isMainPotWinner: mainPotWinnerIds.has(playerId),
     });
   }
 
-  winners.sort((a, b) => b.amount - a.amount);
+  // Main-pot winners (best hand) appear first, then side-pot winners by amount
+  winners.sort((a, b) => {
+    const mainDiff = Number(Boolean(b.isMainPotWinner)) - Number(Boolean(a.isMainPotWinner));
+    if (mainDiff !== 0) return mainDiff;
+    return b.amount - a.amount;
+  });
 
-  const primary = winners[0];
-  const statusNote =
-    winners.length > 1
-      ? `Empate · ${winners.map((w) => w.playerName).join(' y ')}`
-      : primary
-      ? `${primary.playerName} · ${primary.handName}`
-      : '';
+  const mainWinners = winners.filter((w) => w.isMainPotWinner);
+  const sideWinners = winners.filter((w) => !w.isMainPotWinner);
+  const primary = mainWinners[0] ?? winners[0];
+
+  let statusNote = '';
+  if (mainWinners.length > 1) {
+    statusNote = `Empate · ${mainWinners.map((w) => w.playerName).join(' y ')} (${mainWinners[0].handName})`;
+  } else if (primary && sideWinners.length > 0) {
+    statusNote = `${primary.playerName} gana (${primary.handName}) · Paralelo: ${sideWinners
+      .map((w) => w.playerName)
+      .join(', ')}`;
+  } else if (primary) {
+    statusNote = `${primary.playerName} · ${primary.handName}`;
+  }
 
   return {
     ...state,
     phase: 'SHOWDOWN',
     players,
     activePlayerIndex: -1,
+    awaitingNextStreet: false,
     winners,
     statusNote,
   };
@@ -502,7 +583,44 @@ function advanceStreet(state: PokerGameState, players: Player[]): PokerGameState
     activePlayerIndex: firstActor,
     currentBet: 0,
     minRaiseIncrement: state.bigBlind,
+    awaitingNextStreet: false,
   };
+}
+
+export function advanceStreetTransition(state: PokerGameState): PokerGameState {
+  if (!state.awaitingNextStreet) return state;
+
+  const baseState: PokerGameState = {
+    ...state,
+    awaitingNextStreet: false,
+  };
+
+  if (baseState.phase === 'RIVER') {
+    return resolveShowdown(baseState);
+  }
+
+  const canActPlayers = baseState.players.filter(
+    (p) => !p.eliminated && !p.folded && !p.allIn
+  );
+
+  if (canActPlayers.length <= 1) {
+    const resetPlayers = baseState.players.map((p) => ({
+      ...p,
+      bet: 0,
+      hasActed: false,
+      lastAction: p.folded ? p.lastAction : p.allIn ? 'Todo' : null,
+    }));
+    return advanceRunoutStep({
+      ...baseState,
+      phase: 'RUNOUT',
+      players: resetPlayers,
+      activePlayerIndex: -1,
+      currentBet: 0,
+      minRaiseIncrement: baseState.bigBlind,
+    });
+  }
+
+  return advanceStreet(baseState, baseState.players);
 }
 
 export function applyPlayerAction(
@@ -511,6 +629,7 @@ export function applyPlayerAction(
   action: PlayerAction
 ): PokerGameState {
   if (
+    state.awaitingNextStreet ||
     state.activePlayerIndex === -1 ||
     state.players[state.activePlayerIndex]?.id !== playerId ||
     state.phase === 'SHOWDOWN' ||
@@ -521,7 +640,10 @@ export function applyPlayerAction(
     return state;
   }
 
-  const players = state.players.map((p) => ({ ...p }));
+  const players = state.players.map((p) => ({
+    ...p,
+    stats: p.stats ? { ...p.stats } : { hands: 0, aggressiveActions: 0, calls: 0, folds: 0 },
+  }));
   const actor = players[state.activePlayerIndex];
 
   let pot = state.pot;
@@ -532,6 +654,7 @@ export function applyPlayerAction(
     actor.folded = true;
     actor.hasActed = true;
     actor.lastAction = 'Retirarse';
+    actor.stats!.folds += 1;
   } else if (action.type === 'check') {
     if (currentBet > actor.bet) {
       const needed = Math.min(actor.chips, currentBet - actor.bet);
@@ -541,6 +664,7 @@ export function applyPlayerAction(
       pot += needed;
       if (actor.chips === 0) actor.allIn = true;
       actor.lastAction = actor.allIn ? 'Todo' : 'Igualar';
+      actor.stats!.calls += 1;
     } else {
       actor.lastAction = 'Pasar';
     }
@@ -554,6 +678,7 @@ export function applyPlayerAction(
     if (actor.chips === 0) actor.allIn = true;
     actor.hasActed = true;
     actor.lastAction = actor.allIn ? 'Todo' : needed === 0 ? 'Pasar' : 'Igualar';
+    if (needed > 0) actor.stats!.calls += 1;
   } else if (action.type === 'raise') {
     const maxPossibleBet = actor.bet + actor.chips;
     const minIncrement = currentBet === 0 ? state.bigBlind : state.smallBlind;
@@ -584,8 +709,10 @@ export function applyPlayerAction(
         : prevCurrentBet === 0
         ? 'Apostar'
         : 'Subir';
+      actor.stats!.aggressiveActions += 1;
     } else {
       actor.lastAction = actor.allIn ? 'Todo' : 'Igualar';
+      actor.stats!.calls += 1;
     }
     actor.hasActed = true;
   }
@@ -607,14 +734,11 @@ export function applyPlayerAction(
   const pendingActors = canActPlayers.filter((p) => !p.hasActed || p.bet < currentBet);
 
   if (pendingActors.length === 0) {
-    if (canActPlayers.length <= 1 && state.phase !== 'RIVER') {
-      return {
-        ...nextState,
-        phase: 'RUNOUT',
-        activePlayerIndex: -1,
-      };
-    }
-    return advanceStreet(nextState, players);
+    return {
+      ...nextState,
+      activePlayerIndex: -1,
+      awaitingNextStreet: true,
+    };
   }
 
   const nextActor = getNextSeatIndex(
@@ -624,102 +748,20 @@ export function applyPlayerAction(
   );
 
   if (nextActor === -1 || (canActPlayers.length === 1 && canActPlayers[0].bet >= currentBet)) {
-    if (state.phase === 'RIVER') {
-      return resolveShowdown(nextState);
-    }
     return {
       ...nextState,
-      phase: 'RUNOUT',
       activePlayerIndex: -1,
+      awaitingNextStreet: true,
     };
   }
 
   return {
     ...nextState,
     activePlayerIndex: nextActor,
+    awaitingNextStreet: false,
   };
 }
 
 export function decideBotAction(state: PokerGameState, bot: Player): PlayerAction {
-  const toCall = Math.max(0, state.currentBet - bot.bet);
-  const canCheck = toCall === 0;
-  const maxBet = bot.bet + bot.chips;
-  const minRaiseTarget = Math.min(maxBet, state.currentBet + state.minRaiseIncrement);
-
-  let strength = 0.35;
-  if (state.phase === 'PREFLOP') {
-    strength = evaluatePreflopStrength(bot.holeCards);
-  } else {
-    const evalRes = evaluateBestHand([...bot.holeCards, ...state.communityCards]);
-    if (evalRes) {
-      const kickerBonus = ((evalRes.tiebreakers[0] ?? 7) / 14) * 0.08;
-      const categoryBase: Record<number, number> = {
-        0: 0.18,
-        1: 0.45,
-        2: 0.64,
-        3: 0.76,
-        4: 0.84,
-        5: 0.89,
-        6: 0.94,
-        7: 0.97,
-        8: 0.99,
-        9: 1.0,
-      };
-      strength = Math.min(1, (categoryBase[evalRes.category] ?? 0.2) + kickerBonus);
-    }
-  }
-
-  const difficulty: Difficulty = state.difficulty ?? 'normal';
-  const styleBias =
-    bot.style === 'calm' ? -0.05 : bot.style === 'intuitive' ? 0.06 : 0;
-
-  const noiseRange = difficulty === 'easy' ? 0.24 : difficulty === 'hard' ? 0.08 : 0.14;
-  const noise = (Math.random() - 0.5) * noiseRange;
-  const perceived = Math.max(0, Math.min(1, strength + styleBias + noise));
-
-  const potOdds = toCall > 0 ? toCall / Math.max(1, state.pot + toCall) : 0;
-
-  const betThreshold = difficulty === 'easy' ? 0.76 : difficulty === 'hard' ? 0.62 : 0.68;
-  const bluffChance = difficulty === 'easy' ? 0.05 : difficulty === 'hard' ? 0.22 : 0.14;
-  const raiseThreshold = difficulty === 'easy' ? 0.85 : difficulty === 'hard' ? 0.73 : 0.78;
-  const raiseChance = difficulty === 'easy' ? 0.4 : difficulty === 'hard' ? 0.78 : 0.65;
-
-  if (canCheck) {
-    if (perceived > betThreshold && bot.chips > state.bigBlind) {
-      const mult = difficulty === 'hard' ? 0.55 + Math.random() * 0.35 : 0.4 + Math.random() * 0.25;
-      const sizing = Math.round((state.pot * mult) / 10) * 10;
-      const target = Math.max(minRaiseTarget, Math.min(maxBet, bot.bet + sizing));
-      return { type: 'raise', amount: target };
-    }
-    if (perceived < 0.24 && Math.random() < bluffChance && bot.chips > state.bigBlind * 2) {
-      return { type: 'raise', amount: minRaiseTarget };
-    }
-    return { type: 'check' };
-  }
-
-  if (toCall >= bot.chips) {
-    const allInThreshold = difficulty === 'easy' ? 0.45 : difficulty === 'hard' ? 0.58 : 0.54;
-    if (perceived > allInThreshold || potOdds < 0.22) {
-      return { type: 'call' };
-    }
-    return { type: 'fold' };
-  }
-
-  if (
-    perceived > raiseThreshold &&
-    bot.chips > toCall + state.minRaiseIncrement &&
-    Math.random() < raiseChance
-  ) {
-    const raiseSize = Math.round((state.pot * (difficulty === 'hard' ? 0.7 : 0.55)) / 10) * 10;
-    const target = Math.max(minRaiseTarget, Math.min(maxBet, state.currentBet + raiseSize));
-    return { type: 'raise', amount: target };
-  }
-
-  const looseness = difficulty === 'easy' ? 0.11 : difficulty === 'hard' ? 0.22 : 0.18;
-  const callThreshold = potOdds * 0.95 + looseness;
-  if (perceived >= callThreshold || (difficulty !== 'hard' && toCall <= state.bigBlind * 0.5)) {
-    return { type: 'call' };
-  }
-
-  return { type: 'fold' };
+  return decideBotActionWithProfile(state, bot);
 }

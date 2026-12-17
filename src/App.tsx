@@ -3,19 +3,42 @@ import { FriendsLobby } from './components/FriendsLobby';
 import { HandRankingsModal, HelpHandContext } from './components/HandRankingsModal';
 import { HomeScreen } from './components/HomeScreen';
 import { PokerTable } from './components/PokerTable';
+import { SettingsModal } from './components/SettingsModal';
 import { SoloLobby } from './components/SoloLobby';
 import { getSavedPlayerName, usePokerRoom } from './hooks/usePokerRoom';
+import { resolveFallbackBotProfile } from './poker/bots';
 import {
   advanceRunoutStep,
+  advanceStreetTransition,
   applyPlayerAction,
   createInitialGameState,
   decideBotAction,
   startNextHand,
 } from './poker/engine';
+import {
+  buildHumanProfile,
+  HumanPlayMetrics,
+  loadHumanAnalytics,
+  recordHumanAction,
+  saveHumanAnalytics,
+} from './poker/playerAnalytics';
 import { zenSound } from './poker/sound';
 import { Difficulty, PlayerAction, PokerGameState } from './poker/types';
 
 const SOLO_STORAGE_KEY = 'kanso_solo_save_v2';
+const MUTED_STORAGE_KEY = 'kanso_muted_v1';
+const DARK_MODE_STORAGE_KEY = 'kanso_dark_mode_v1';
+
+function loadBooleanPreference(key: string, fallback: boolean): boolean {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+  } catch {
+    // Ignore storage errors
+  }
+  return fallback;
+}
 
 function loadSavedSoloState(): PokerGameState | null {
   try {
@@ -32,7 +55,15 @@ function loadSavedSoloState(): PokerGameState | null {
       parsed.players[0]?.chips > 0 &&
       parsed.players.filter((p) => !p.eliminated).length >= 2
     ) {
-      return parsed;
+      const diff = parsed.difficulty ?? 'normal';
+      return {
+        ...parsed,
+        players: parsed.players.map((p) =>
+          p.isHuman || p.botProfile
+            ? p
+            : { ...p, botProfile: resolveFallbackBotProfile(p, diff) }
+        ),
+      };
     }
   } catch {
     // Ignore storage errors
@@ -57,8 +88,37 @@ export default function App() {
   const [soloGame, setSoloGame] = useState<PokerGameState>(
     () => loadSavedSoloState() ?? createInitialGameState()
   );
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState<boolean>(() =>
+    loadBooleanPreference(MUTED_STORAGE_KEY, false)
+  );
+  const [darkMode, setDarkMode] = useState<boolean>(() =>
+    loadBooleanPreference(DARK_MODE_STORAGE_KEY, false)
+  );
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [humanMetrics, setHumanMetrics] = useState<HumanPlayMetrics>(() =>
+    loadHumanAnalytics()
+  );
+  const [soloSessionTag] = useState(() => `solo-${Date.now()}`);
+  const humanProfile = buildHumanProfile(humanMetrics);
+
+  useEffect(() => {
+    zenSound.setMuted(muted);
+    try {
+      localStorage.setItem(MUTED_STORAGE_KEY, String(muted));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [muted]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+    try {
+      localStorage.setItem(DARK_MODE_STORAGE_KEY, String(darkMode));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [darkMode]);
 
   const {
     room,
@@ -105,6 +165,7 @@ export default function App() {
   useEffect(() => {
     if (screen !== 'SOLO') return;
     if (
+      soloGame.awaitingNextStreet ||
       soloGame.phase === 'IDLE' ||
       soloGame.phase === 'SHOWDOWN' ||
       soloGame.phase === 'SESSION_OVER' ||
@@ -117,21 +178,44 @@ export default function App() {
     if (!actor || actor.isHuman) return;
 
     const toCall = Math.max(0, soloGame.currentBet - actor.bet);
-    let delay = 1050 + Math.floor(Math.random() * 1150);
+    const attrs = actor.botProfile?.attributes;
+    let delay = 1000 + Math.floor(Math.random() * 1050);
+
+    if (attrs) {
+      // Impulsive/aggressive players decide noticeably faster; analytical/observant take longer
+      delay -= (attrs.agresividad - 2.5) * 90;
+      delay += (attrs.analitico + attrs.lectura - 4) * 55;
+      if (toCall >= soloGame.bigBlind * 2 && attrs.riesgo >= 4) {
+        delay += 420 + Math.floor(Math.random() * 480);
+      }
+      if (attrs.blufeo >= 4 && Math.random() < 0.35) {
+        delay += 380 + Math.floor(Math.random() * 450);
+      }
+    }
+
     if (toCall >= soloGame.bigBlind * 2) {
-      delay += 350 + Math.floor(Math.random() * 550);
+      delay += 320 + Math.floor(Math.random() * 500);
     } else if (toCall > 0) {
-      delay += 150 + Math.floor(Math.random() * 350);
-    } else if (soloGame.phase === 'PREFLOP' && Math.random() < 0.18) {
-      delay -= 250;
+      delay += 140 + Math.floor(Math.random() * 320);
+    } else if (soloGame.phase === 'PREFLOP' && Math.random() < 0.2) {
+      delay -= 220;
     }
     if (soloGame.phase === 'TURN' || soloGame.phase === 'RIVER') {
-      delay += 250 + Math.floor(Math.random() * 550);
+      delay += 220 + Math.floor(Math.random() * 520);
     }
-    if (Math.random() < 0.2) {
-      delay += 500 + Math.floor(Math.random() * 750);
+    if (Math.random() < 0.18) {
+      delay += 450 + Math.floor(Math.random() * 700);
     }
-    delay = Math.max(850, delay);
+    const isOpeningDealTurn =
+      soloGame.phase === 'PREFLOP' &&
+      soloGame.communityCards.length === 0 &&
+      soloGame.players.every(
+        (p) => p.lastAction === null || p.lastAction === 'Ciega P.' || p.lastAction === 'Ciega G.'
+      );
+    if (isOpeningDealTurn) {
+      delay += 950;
+    }
+    delay = Math.max(720, Math.round(delay));
 
     const timer = window.setTimeout(() => {
       setSoloGame((prev) => {
@@ -148,12 +232,23 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [
     screen,
+    soloGame.awaitingNextStreet,
     soloGame.phase,
     soloGame.activePlayerIndex,
     soloGame.handNumber,
     soloGame.pot,
     soloGame.currentBet,
   ]);
+
+  // Solo mode pause between end of betting round and next card reveal
+  useEffect(() => {
+    if (screen !== 'SOLO' || !soloGame.awaitingNextStreet) return;
+    const delayMs = soloGame.phase === 'RIVER' ? 850 : 1050;
+    const timer = window.setTimeout(() => {
+      setSoloGame((prev) => advanceStreetTransition(prev));
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [screen, soloGame.awaitingNextStreet, soloGame.phase, soloGame.handNumber]);
 
   // Solo mode all-in runout pacing
   useEffect(() => {
@@ -191,12 +286,25 @@ export default function App() {
     setSoloGame((prev) => startNextHand(prev));
   }, []);
 
-  const handleSoloAction = useCallback((action: PlayerAction) => {
-    if (action.type === 'fold') zenSound.playFold();
-    else if (action.type === 'raise' || action.type === 'call') zenSound.playChip();
-    else zenSound.playTap(290, 0.035, 0.03);
-    setSoloGame((prev) => applyPlayerAction(prev, 0, action));
-  }, []);
+  const handleSoloAction = useCallback(
+    (action: PlayerAction) => {
+      if (action.type === 'fold') zenSound.playFold();
+      else if (action.type === 'raise' || action.type === 'call') zenSound.playChip();
+      else zenSound.playTap(290, 0.035, 0.03);
+
+      const human = soloGame.players[0];
+      if (human && soloGame.players[soloGame.activePlayerIndex]?.id === human.id) {
+        setHumanMetrics((prev) => {
+          const updated = recordHumanAction(prev, soloGame, human, action, soloSessionTag);
+          saveHumanAnalytics(updated);
+          return updated;
+        });
+      }
+
+      setSoloGame((prev) => applyPlayerAction(prev, 0, action));
+    },
+    [soloGame, soloSessionTag]
+  );
 
   const handleSoloReset = useCallback(() => {
     try {
@@ -214,9 +322,27 @@ export default function App() {
       if (action.type === 'fold') zenSound.playFold();
       else if (action.type === 'raise' || action.type === 'call') zenSound.playChip();
       else zenSound.playTap(290, 0.035, 0.03);
+
+      if (room?.game) {
+        const me = room.game.players.find((p) => p.id === room.mySeatIndex);
+        if (me && room.game.players[room.game.activePlayerIndex]?.id === me.id) {
+          setHumanMetrics((prev) => {
+            const updated = recordHumanAction(
+              prev,
+              room.game!,
+              me,
+              action,
+              `mp-${room.code}`
+            );
+            saveHumanAnalytics(updated);
+            return updated;
+          });
+        }
+      }
+
       sendAction(action);
     },
-    [sendAction]
+    [room, sendAction]
   );
 
   const handleExitFriends = useCallback(() => {
@@ -228,9 +354,11 @@ export default function App() {
   }, [leaveRoom]);
 
   const toggleMute = () => {
-    const next = !muted;
-    setMuted(next);
-    zenSound.setMuted(next);
+    setMuted((prev) => !prev);
+  };
+
+  const toggleDarkMode = () => {
+    setDarkMode((prev) => !prev);
   };
 
   const renderContent = () => {
@@ -239,6 +367,7 @@ export default function App() {
         <HomeScreen
           onSelectSolo={() => setScreen('SOLO_LOBBY')}
           onSelectFriends={() => setScreen('FRIENDS')}
+          onOpenSettings={() => setSettingsOpen(true)}
         />
       );
     }
@@ -261,8 +390,7 @@ export default function App() {
           game={soloGame}
           mySeatIndex={0}
           isHost
-          muted={muted}
-          onToggleMute={toggleMute}
+          humanProfile={humanProfile}
           onOpenHelp={() => setHelpOpen(true)}
           onExit={() => setScreen('HOME')}
           onAction={handleSoloAction}
@@ -279,8 +407,7 @@ export default function App() {
           mySeatIndex={room.mySeatIndex}
           isHost={room.isHost}
           roomCode={room.code}
-          muted={muted}
-          onToggleMute={toggleMute}
+          humanProfile={humanProfile}
           onOpenHelp={() => setHelpOpen(true)}
           onExit={handleExitFriends}
           onAction={handleMultiplayerAction}
@@ -350,6 +477,13 @@ export default function App() {
     }
   }
 
+  const activeBlinds =
+    screen === 'SOLO'
+      ? { smallBlind: soloGame.smallBlind, bigBlind: soloGame.bigBlind }
+      : screen === 'FRIENDS' && room?.status === 'PLAYING' && room.game
+      ? { smallBlind: room.game.smallBlind, bigBlind: room.game.bigBlind }
+      : { smallBlind: 10, bigBlind: 20 };
+
   return (
     <>
       {renderContent()}
@@ -357,6 +491,8 @@ export default function App() {
         open={helpOpen}
         onClose={() => setHelpOpen(false)}
         handContext={helpHandContext}
+        smallBlind={activeBlinds.smallBlind}
+        bigBlind={activeBlinds.bigBlind}
         onResetSession={
           showResetInHelp
             ? screen === 'SOLO'
@@ -364,6 +500,15 @@ export default function App() {
               : restartRoom
             : undefined
         }
+      />
+      <SettingsModal
+        open={settingsOpen}
+        muted={muted}
+        darkMode={darkMode}
+        humanProfile={humanProfile}
+        onToggleMute={toggleMute}
+        onToggleDarkMode={toggleDarkMode}
+        onClose={() => setSettingsOpen(false)}
       />
     </>
   );

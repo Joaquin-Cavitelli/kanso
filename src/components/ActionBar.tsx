@@ -64,7 +64,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({
           </button>
         ) : (
           <div className="min-h-[48px] flex items-center justify-center">
-            <span className="text-[12px] text-[#8A8A85]">
+            <span className="text-[12px] text-[#8A8A85] dark:text-[#9A9A93]">
               Esperando al anfitrión…
             </span>
           </div>
@@ -85,7 +85,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({
           </button>
         ) : (
           <div className="min-h-[48px] flex items-center justify-center">
-            <span className="text-[12px] text-[#8A8A85]">
+            <span className="text-[12px] text-[#8A8A85] dark:text-[#9A9A93]">
               Esperando la siguiente mano…
             </span>
           </div>
@@ -97,7 +97,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({
   if (!isHumanTurn) {
     return (
       <div className="w-full max-w-md mx-auto px-4 min-h-[48px] flex items-center justify-center">
-        <span className="text-[12px] font-normal text-[#8A8A85] tracking-wide">
+        <span className="text-[12px] font-normal text-[#8A8A85] dark:text-[#9A9A93] tracking-wide">
           {phase === 'RUNOUT'
             ? 'Descubriendo cartas…'
             : human.folded
@@ -118,7 +118,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({
         <button
           type="button"
           onClick={() => onAction({ type: 'fold' })}
-          className="min-h-[48px] rounded-2xl bg-[#F6F6F3] hover:bg-[#ECECE7] text-[#6E6E6A] hover:text-[#1A1A1A] text-[13px] font-medium transition-all duration-150 active:scale-[0.98] whitespace-nowrap"
+          className="min-h-[48px] rounded-2xl bg-[#F6F6F3] dark:bg-[#222521] hover:bg-[#ECECE7] dark:hover:bg-[#2C302B] text-[#6E6E6A] dark:text-[#A8A8A2] hover:text-[#1A1A1A] dark:hover:text-[#F2F2EE] text-[13px] font-medium transition-all duration-150 active:scale-[0.98] whitespace-nowrap"
         >
           Retirarse
         </button>
@@ -127,7 +127,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({
           <button
             type="button"
             onClick={() => onAction({ type: 'check' })}
-            className="min-h-[48px] rounded-2xl bg-[#EAEAE5] hover:bg-[#E0E0DA] text-[#1A1A1A] text-[13px] font-medium transition-all duration-150 active:scale-[0.98] whitespace-nowrap"
+            className="min-h-[48px] rounded-2xl bg-[#EAEAE5] dark:bg-[#2B2E29] hover:bg-[#E0E0DA] dark:hover:bg-[#353933] text-[#1A1A1A] dark:text-[#F2F2EE] text-[13px] font-medium transition-all duration-150 active:scale-[0.98] whitespace-nowrap"
           >
             Pasar
           </button>
@@ -135,7 +135,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({
           <button
             type="button"
             onClick={() => onAction({ type: 'call' })}
-            className="min-h-[48px] rounded-2xl bg-[#EAEAE5] hover:bg-[#E0E0DA] text-[#1A1A1A] text-[13px] font-medium tabular-nums transition-all duration-150 active:scale-[0.98] whitespace-nowrap px-2"
+            className="min-h-[48px] rounded-2xl bg-[#EAEAE5] dark:bg-[#2B2E29] hover:bg-[#E0E0DA] dark:hover:bg-[#353933] text-[#1A1A1A] dark:text-[#F2F2EE] text-[13px] font-medium tabular-nums transition-all duration-150 active:scale-[0.98] whitespace-nowrap px-2"
           >
             {toCall >= human.chips
               ? `All-in $${human.chips.toLocaleString('es-ES')}`

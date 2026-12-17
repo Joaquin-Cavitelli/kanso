@@ -115,22 +115,24 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1A1A1A]/30 backdrop-blur-[2px] animate-soft-fade"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1A1A1A]/30 dark:bg-black/60 backdrop-blur-[2px] animate-soft-fade"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label="Escanear código QR"
     >
       <div
-        className="w-full sm:max-w-sm bg-white rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-[0_16px_48px_rgba(0,0,0,0.12)]"
+        className="w-full sm:max-w-sm bg-white dark:bg-[#1E201D] rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-[0_16px_48px_rgba(0,0,0,0.12)]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-5 pt-4 pb-2">
-          <h2 className="text-[14px] font-semibold text-[#1A1A1A]">Escanear código QR</h2>
+          <h2 className="text-[14px] font-semibold text-[#1A1A1A] dark:text-[#F2F2EE]">
+            Escanear código QR
+          </h2>
           <button
             type="button"
             onClick={onClose}
-            className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-[#6E6E6A] hover:text-[#1A1A1A] rounded-lg"
+            className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-[#6E6E6A] dark:text-[#A8A8A2] hover:text-[#1A1A1A] dark:hover:text-[#F2F2EE] rounded-lg"
             aria-label="Cerrar escáner"
           >
             <X className="w-4 h-4" strokeWidth={1.75} />
@@ -139,8 +141,10 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
 
         <div className="p-5 flex flex-col items-center gap-4">
           {errorMsg ? (
-            <div className="w-full py-10 px-4 text-center rounded-2xl bg-[#F5F5F2]">
-              <p className="text-[13px] text-[#6E6E6A] leading-relaxed">{errorMsg}</p>
+            <div className="w-full py-10 px-4 text-center rounded-2xl bg-[#F5F5F2] dark:bg-[#262925]">
+              <p className="text-[13px] text-[#6E6E6A] dark:text-[#A8A8A2] leading-relaxed">
+                {errorMsg}
+              </p>
             </div>
           ) : (
             <div className="relative w-full aspect-square max-w-[260px] rounded-2xl overflow-hidden bg-[#1A1A1A]">
@@ -161,7 +165,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
             </div>
           )}
 
-          <p className="text-[12px] text-[#787873] text-center">
+          <p className="text-[12px] text-[#787873] dark:text-[#9E9E98] text-center">
             Apunta la cámara al QR de la sala para entrar automáticamente.
           </p>
         </div>

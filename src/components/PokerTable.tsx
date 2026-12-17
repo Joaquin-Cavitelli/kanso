@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, HelpCircle, QrCode, Volume2, VolumeX, X } from 'lucide-react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, HelpCircle, QrCode, X } from 'lucide-react';
 import { ActionBar } from './ActionBar';
+import { BotProfileModal } from './BotProfileModal';
 import {
   ChipToken,
   decomposeAmountToChips,
@@ -10,17 +11,18 @@ import { PlayerSeat } from './PlayerSeat';
 import { PlayingCard } from './PlayingCard';
 import { PokerChip } from './PokerChip';
 import { QrCodeSvg } from './QrCodeSvg';
+import { resolveFallbackBotProfile } from '../poker/bots';
 import { getContextualHandLabel } from '../poker/evaluator';
+import { HumanProfileSummary } from '../poker/playerAnalytics';
 import { zenSound } from '../poker/sound';
-import { PlayerAction, SanitizedPokerGameState } from '../poker/types';
+import { Player, PlayerAction, SanitizedPokerGameState } from '../poker/types';
 
 interface PokerTableProps {
   game: SanitizedPokerGameState;
   mySeatIndex: number;
   isHost: boolean;
   roomCode?: string;
-  muted: boolean;
-  onToggleMute: () => void;
+  humanProfile?: HumanProfileSummary;
   onOpenHelp: () => void;
   onExit: () => void;
   onAction: (action: PlayerAction) => void;
@@ -40,6 +42,23 @@ interface TableFlyingChip {
   kind?: 'bet' | 'win';
 }
 
+interface DealingFlyingCard {
+  id: number;
+  handNumber: number;
+  playerId: number;
+  round: number;
+  startX: number;
+  startY: number;
+  endX: number;
+  endY: number;
+  halfW: number;
+  halfH: number;
+  delayMs: number;
+  active: boolean;
+  size: 'xs' | 'lg';
+  rotateDeg: number;
+}
+
 const PHASE_LABELS: Record<string, string> = {
   PREFLOP: 'Pre-flop',
   FLOP: 'Flop',
@@ -47,13 +66,32 @@ const PHASE_LABELS: Record<string, string> = {
   RIVER: 'River',
 };
 
+const FlyingCardBack: React.FC<{ size: 'xs' | 'lg' }> = ({ size }) => (
+  <div
+    className={`${
+      size === 'lg'
+        ? 'w-[68px] h-[96px] sm:w-[76px] sm:h-[108px] rounded-[11px]'
+        : 'w-8 h-11 rounded-[6px]'
+    } bg-[#2A2B28] ring-1 ring-inset ring-white/12 shadow-[0_2px_8px_rgba(0,0,0,0.12)] flex items-center justify-center select-none`}
+  >
+    <svg
+      viewBox="0 0 32 32"
+      className={size === 'xs' ? 'w-4 h-4' : 'w-6 h-6'}
+      fill="none"
+      aria-hidden="true"
+    >
+      <circle cx="16" cy="16" r="8.5" stroke="#FFFFFF" strokeOpacity="0.22" strokeWidth="1" />
+      <circle cx="16" cy="16" r="2" fill="#7A9B80" fillOpacity="0.85" />
+    </svg>
+  </div>
+);
+
 export const PokerTable: React.FC<PokerTableProps> = ({
   game,
   mySeatIndex,
   isHost,
   roomCode,
-  muted,
-  onToggleMute,
+  humanProfile,
   onOpenHelp,
   onExit,
   onAction,
@@ -62,7 +100,36 @@ export const PokerTable: React.FC<PokerTableProps> = ({
 }) => {
   const [cardInspect, setCardInspect] = useState(false);
   const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [inspectedPlayerId, setInspectedPlayerId] = useState<number | null>(null);
   const [flyingChips, setFlyingChips] = useState<TableFlyingChip[]>([]);
+  const [dealingCards, setDealingCards] = useState<DealingFlyingCard[]>([]);
+  const [dealState, setDealState] = useState<{
+    handNumber: number;
+    showAll: boolean;
+    landedKeys: Set<string>;
+    unflippedMeRounds: Set<number>;
+  }>(() => {
+    const hasNonBlind = game.players.some(
+      (p) =>
+        p.folded ||
+        p.allIn ||
+        (p.lastAction !== null &&
+          p.lastAction !== 'Ciega P.' &&
+          p.lastAction !== 'Ciega G.')
+    );
+    const isFresh =
+      game.handNumber > 0 &&
+      game.phase === 'PREFLOP' &&
+      game.communityCards.length === 0 &&
+      !hasNonBlind;
+    return {
+      handNumber: isFresh ? -1 : game.handNumber,
+      showAll: !isFresh,
+      landedKeys: new Set(),
+      unflippedMeRounds: new Set(),
+    };
+  });
+  const [meFoldingOut, setMeFoldingOut] = useState(false);
   const [potPulseKey, setPotPulseKey] = useState(0);
   const [highlightedHandNumber, setHighlightedHandNumber] = useState<number | null>(() =>
     game.phase === 'SHOWDOWN' && game.winners.length > 0 ? game.handNumber : null
@@ -76,6 +143,8 @@ export const PokerTable: React.FC<PokerTableProps> = ({
 
   const prevCommunityCountRef = useRef(0);
   const prevHandNumberRef = useRef(game.handNumber);
+  const prevDealHandRef = useRef<number>(-1);
+  const finalizedFlyIdsRef = useRef<Set<number>>(new Set());
   const prevContributionsRef = useRef<Record<number, number>>({});
   const prevShowdownHandRef = useRef<number>(
     game.phase === 'SHOWDOWN' && game.winners.length > 0 ? game.handNumber : -1
@@ -84,9 +153,12 @@ export const PokerTable: React.FC<PokerTableProps> = ({
   const nextFlyIdRef = useRef(1);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const tableSurfaceRef = useRef<HTMLDivElement | null>(null);
   const potRef = useRef<HTMLDivElement | null>(null);
   const myFrontChipsRef = useRef<HTMLDivElement | null>(null);
+  const myCardSlotRefs = useRef<Array<HTMLDivElement | null>>([null, null]);
   const seatNodesRef = useRef<Map<number, Set<HTMLDivElement>>>(new Map());
+  const seatCardSlotNodesRef = useRef<Map<string, Set<HTMLDivElement>>>(new Map());
 
   const bindSeatRef = useCallback(
     (playerId: number) => (node: HTMLDivElement | null) => {
@@ -102,8 +174,23 @@ export const PokerTable: React.FC<PokerTableProps> = ({
     []
   );
 
-  const getVisibleSeatRect = (playerId: number): DOMRect | null => {
-    const set = seatNodesRef.current.get(playerId);
+  const bindSeatCardSlotRef = useCallback(
+    (playerId: number) => (slotIdx: number) => (node: HTMLDivElement | null) => {
+      const key = `${playerId}-${slotIdx}`;
+      let set = seatCardSlotNodesRef.current.get(key);
+      if (!set) {
+        set = new Set();
+        seatCardSlotNodesRef.current.set(key, set);
+      }
+      if (node) {
+        set.add(node);
+      }
+    },
+    []
+  );
+
+  const getVisibleRect = <K,>(map: Map<K, Set<HTMLDivElement>>, key: K): DOMRect | null => {
+    const set = map.get(key);
     if (!set) return null;
     for (const el of set) {
       if (!el.isConnected) {
@@ -117,6 +204,9 @@ export const PokerTable: React.FC<PokerTableProps> = ({
     }
     return null;
   };
+
+  const getVisibleSeatRect = (playerId: number): DOMRect | null =>
+    getVisibleRect(seatNodesRef.current, playerId);
 
   // Rotate players so mySeatIndex is always at the bottom
   const { me, opponents } = useMemo(() => {
@@ -137,10 +227,296 @@ export const PokerTable: React.FC<PokerTableProps> = ({
 
   const isMyTurn =
     activePlayer?.id === me.id &&
+    !game.awaitingNextStreet &&
     game.phase !== 'SHOWDOWN' &&
     game.phase !== 'IDLE' &&
     game.phase !== 'RUNOUT' &&
     game.phase !== 'SESSION_OVER';
+
+  const handleInspectPlayer = useCallback(
+    (target: Player) => {
+      if (target.isHuman && target.id !== me.id) return;
+      zenSound.playTap(380, 0.03, 0.02);
+      setInspectedPlayerId(target.id);
+    },
+    [me.id]
+  );
+
+  const inspectedPlayer =
+    inspectedPlayerId !== null
+      ? game.players.find(
+          (p) => p.id === inspectedPlayerId && (!p.isHuman || p.id === me.id)
+        ) ?? null
+      : null;
+
+  const inspectedProfile =
+    inspectedPlayer && !inspectedPlayer.isHuman
+      ? resolveFallbackBotProfile(inspectedPlayer, game.difficulty ?? 'normal')
+      : null;
+
+  const prevMeFoldedRef = useRef(me.folded);
+  const prevMeHandRef = useRef(game.handNumber);
+
+  // Trigger toss animation when human player folds
+  useEffect(() => {
+    if (game.handNumber !== prevMeHandRef.current) {
+      prevMeHandRef.current = game.handNumber;
+      prevMeFoldedRef.current = me.folded;
+      setMeFoldingOut(false);
+      return;
+    }
+
+    if (!prevMeFoldedRef.current && me.folded && me.holeCards.length > 0) {
+      prevMeFoldedRef.current = true;
+      setMeFoldingOut(true);
+      const timer = window.setTimeout(() => {
+        setMeFoldingOut(false);
+      }, 480);
+      return () => window.clearTimeout(timer);
+    }
+
+    prevMeFoldedRef.current = me.folded;
+  }, [game.handNumber, me.folded, me.holeCards.length]);
+
+  const isTablePlaying =
+    game.handNumber > 0 && game.phase !== 'IDLE' && game.phase !== 'SESSION_OVER';
+
+  const finalizeDealtCard = useCallback(
+    (dc: DealingFlyingCard) => {
+      if (finalizedFlyIdsRef.current.has(dc.id)) return;
+      finalizedFlyIdsRef.current.add(dc.id);
+
+      setDealState((prev) => {
+        if (prev.handNumber !== dc.handNumber) return prev;
+        const nextLanded = new Set(prev.landedKeys);
+        nextLanded.add(`${dc.playerId}-${dc.round}`);
+        return { ...prev, landedKeys: nextLanded };
+      });
+
+      requestAnimationFrame(() => {
+        setDealingCards((prev) => prev.filter((item) => item.id !== dc.id));
+        if (dc.playerId === me.id) {
+          requestAnimationFrame(() => {
+            setDealState((prev) => {
+              if (prev.handNumber !== dc.handNumber) return prev;
+              const nextUnflipped = new Set(prev.unflippedMeRounds);
+              nextUnflipped.delete(dc.round);
+              return { ...prev, unflippedMeRounds: nextUnflipped };
+            });
+          });
+        }
+      });
+    },
+    [me.id]
+  );
+
+  // Animate dealing cards clockwise from table center whenever a new hand starts
+  useLayoutEffect(() => {
+    if (!isTablePlaying) {
+      prevDealHandRef.current = game.handNumber;
+      setDealingCards([]);
+      setDealState({
+        handNumber: game.handNumber,
+        showAll: true,
+        landedKeys: new Set(),
+        unflippedMeRounds: new Set(),
+      });
+      return;
+    }
+
+    if (prevDealHandRef.current === game.handNumber) {
+      return;
+    }
+
+    const isInitialMount = prevDealHandRef.current === -1;
+    prevDealHandRef.current = game.handNumber;
+
+    const hasNonBlindAction = game.players.some(
+      (p) =>
+        p.folded ||
+        p.allIn ||
+        (p.lastAction !== null &&
+          p.lastAction !== 'Ciega P.' &&
+          p.lastAction !== 'Ciega G.')
+    );
+    const isFreshPreflopStart =
+      game.phase === 'PREFLOP' &&
+      game.communityCards.length === 0 &&
+      !hasNonBlindAction;
+
+    if (isInitialMount && !isFreshPreflopStart) {
+      setDealState({
+        handNumber: game.handNumber,
+        showAll: true,
+        landedKeys: new Set(),
+        unflippedMeRounds: new Set(),
+      });
+      return;
+    }
+
+    const rootEl = rootRef.current;
+    const tableEl = tableSurfaceRef.current;
+    if (!rootEl || !tableEl) {
+      setDealState({
+        handNumber: game.handNumber,
+        showAll: true,
+        landedKeys: new Set(),
+        unflippedMeRounds: new Set(),
+      });
+      return;
+    }
+
+    const rootRect = rootEl.getBoundingClientRect();
+    const tableRect = tableEl.getBoundingClientRect();
+    const startX = tableRect.left - rootRect.left + tableRect.width / 2;
+    const startY = tableRect.top - rootRect.top + tableRect.height / 2;
+
+    const clockwisePlayers: typeof game.players = [];
+    const total = game.players.length;
+    for (let offset = 1; offset <= total; offset++) {
+      const p = game.players[(game.dealerIndex + offset) % total];
+      if (p && !p.eliminated && (p.holeCards.length > 0 || p.hasHiddenCards)) {
+        clockwisePlayers.push(p);
+      }
+    }
+
+    if (clockwisePlayers.length === 0) {
+      setDealState({
+        handNumber: game.handNumber,
+        showAll: true,
+        landedKeys: new Set(),
+        unflippedMeRounds: new Set(),
+      });
+      return;
+    }
+
+    const targetHand = game.handNumber;
+    const spawned: DealingFlyingCard[] = [];
+    let dealIdx = 0;
+
+    for (let round = 0; round < 2; round++) {
+      for (const p of clockwisePlayers) {
+        let endX = startX;
+        let endY = startY;
+        let halfW = p.id === me.id ? 34 : 16;
+        let halfH = p.id === me.id ? 48 : 22;
+        let hasTarget = false;
+
+        if (p.id === me.id) {
+          const slotEl = myCardSlotRefs.current[round];
+          if (slotEl) {
+            const slotRect = slotEl.getBoundingClientRect();
+            if (slotRect.width > 0 && slotRect.height > 0) {
+              endX = slotRect.left - rootRect.left + slotRect.width / 2;
+              endY = slotRect.top - rootRect.top + slotRect.height / 2;
+              halfW = slotRect.width / 2;
+              halfH = slotRect.height / 2;
+              hasTarget = true;
+            }
+          }
+        } else {
+          const slotRect = getVisibleRect(seatCardSlotNodesRef.current, `${p.id}-${round}`);
+          if (slotRect) {
+            endX = slotRect.left - rootRect.left + slotRect.width / 2;
+            endY = slotRect.top - rootRect.top + slotRect.height / 2;
+            hasTarget = true;
+          }
+        }
+
+        if (!hasTarget) {
+          const seatRect = getVisibleSeatRect(p.id);
+          if (seatRect) {
+            endX = seatRect.left - rootRect.left + seatRect.width / 2 + (round === 0 ? -12 : 12);
+            endY =
+              p.id === me.id
+                ? seatRect.top - rootRect.top + 48
+                : seatRect.top - rootRect.top + 22;
+            hasTarget = true;
+          }
+        }
+
+        if (!hasTarget) continue;
+
+        const delayMs = dealIdx * 95;
+        dealIdx++;
+
+        spawned.push({
+          id: nextFlyIdRef.current++,
+          handNumber: targetHand,
+          playerId: p.id,
+          round,
+          startX,
+          startY,
+          endX,
+          endY,
+          halfW,
+          halfH,
+          delayMs,
+          active: false,
+          size: p.id === me.id ? 'lg' : 'xs',
+          rotateDeg: p.id === me.id ? 0 : round === 0 ? -6 : 6,
+        });
+      }
+    }
+
+    if (spawned.length === 0) {
+      setDealState({
+        handNumber: targetHand,
+        showAll: true,
+        landedKeys: new Set(),
+        unflippedMeRounds: new Set(),
+      });
+      return;
+    }
+
+    finalizedFlyIdsRef.current.clear();
+    setDealState({
+      handNumber: targetHand,
+      showAll: false,
+      landedKeys: new Set(),
+      unflippedMeRounds: new Set([0, 1]),
+    });
+    setDealingCards(spawned);
+
+    const timers: number[] = [];
+    let raf1 = 0;
+    let raf2 = 0;
+
+    raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        setDealingCards((prev) =>
+          prev.map((dc) =>
+            spawned.some((s) => s.id === dc.id) ? { ...dc, active: true } : dc
+          )
+        );
+      });
+    });
+
+    for (const s of spawned) {
+      const soundTimer = window.setTimeout(() => {
+        zenSound.playTap(300 + s.round * 40, 0.025, 0.015);
+      }, s.delayMs + 40);
+      timers.push(soundTimer);
+
+      const fallbackTimer = window.setTimeout(() => {
+        finalizeDealtCard(s);
+      }, s.delayMs + 600);
+      timers.push(fallbackTimer);
+    }
+
+    return () => {
+      if (raf1) cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+      timers.forEach((t) => window.clearTimeout(t));
+      setDealingCards([]);
+      setDealState({
+        handNumber: targetHand,
+        showAll: true,
+        landedKeys: new Set(),
+        unflippedMeRounds: new Set(),
+      });
+    };
+  }, [game.handNumber, isTablePlaying]);
 
   // Animate chips from any player's seat to the pot whenever their totalContributed rises
   useEffect(() => {
@@ -398,15 +774,20 @@ export const PokerTable: React.FC<PokerTableProps> = ({
   const isHighlightActive =
     game.phase === 'SHOWDOWN' && highlightedHandNumber === game.handNumber;
 
+  const mainWinners = useMemo(() => {
+    const flagged = game.winners.filter((w) => w.isMainPotWinner);
+    return flagged.length > 0 ? flagged : game.winners;
+  }, [game.winners]);
+
   const winningCardIds = useMemo(() => {
     if (!isHighlightActive) return [];
-    return game.winners.flatMap((w) => w.winningCardIds);
-  }, [isHighlightActive, game.winners]);
+    return mainWinners.flatMap((w) => w.winningCardIds);
+  }, [isHighlightActive, mainWinners]);
 
   const winnerIds = useMemo(
     () =>
-      isHighlightActive ? new Set(game.winners.map((w) => w.playerId)) : new Set<number>(),
-    [isHighlightActive, game.winners]
+      isHighlightActive ? new Set(mainWinners.map((w) => w.playerId)) : new Set<number>(),
+    [isHighlightActive, mainWinners]
   );
 
   const winnerAmountsById = useMemo(() => {
@@ -476,11 +857,67 @@ export const PokerTable: React.FC<PokerTableProps> = ({
       ? `${window.location.origin}/?sala=${roomCode}`
       : '';
 
+  const activeDealtPlayersCount = useMemo(
+    () =>
+      game.players.filter(
+        (p) => !p.eliminated && (p.holeCards.length > 0 || p.hasHiddenCards)
+      ).length,
+    [game.players]
+  );
+
+  const preflopBoardEnterBaseMs =
+    game.phase === 'PREFLOP' && game.communityCards.length === 0
+      ? Math.max(0, activeDealtPlayersCount * 2 * 95 + 120)
+      : 0;
+
+  const isCardLanded = (playerId: number, round: number): boolean => {
+    if (!isTablePlaying) return true;
+    if (dealState.handNumber !== game.handNumber) return false;
+    if (dealState.showAll) return true;
+    return dealState.landedKeys.has(`${playerId}-${round}`);
+  };
+
+  const isMyCardUnflipped = (round: number): boolean => {
+    if (!isTablePlaying) return false;
+    if (dealState.handNumber !== game.handNumber) return true;
+    if (dealState.showAll) return false;
+    return dealState.unflippedMeRounds.has(round);
+  };
+
   return (
     <div
       ref={rootRef}
-      className="relative min-h-[100dvh] h-[100dvh] w-full bg-white text-[#1A1A1A] flex flex-col justify-between overflow-hidden select-none"
+      className="relative min-h-[100dvh] h-[100dvh] w-full bg-white dark:bg-[#141513] text-[#1A1A1A] dark:text-[#F2F2EE] flex flex-col justify-between overflow-hidden select-none transition-colors duration-200"
     >
+      {/* Flying dealt cards overlay */}
+      <div className="pointer-events-none fixed inset-0 z-40 overflow-hidden">
+        {dealingCards.map((dc) => (
+          <div
+            key={dc.id}
+            onTransitionEnd={(e) => {
+              if (e.target === e.currentTarget && e.propertyName === 'transform') {
+                finalizeDealtCard(dc);
+              }
+            }}
+            style={{
+              position: 'absolute',
+              left: 0,
+              top: 0,
+              transform: dc.active
+                ? `translate(${dc.endX - dc.halfW}px, ${dc.endY - dc.halfH}px) rotate(${dc.rotateDeg}deg) scale(1)`
+                : `translate(${dc.startX - dc.halfW}px, ${dc.startY - dc.halfH}px) rotate(0deg) scale(${
+                    dc.size === 'lg' ? 0.45 : 1
+                  })`,
+              opacity: 1,
+              willChange: 'transform',
+              transition: `transform 420ms cubic-bezier(0.22, 1, 0.36, 1) ${dc.delayMs}ms`,
+            }}
+          >
+            <FlyingCardBack size={dc.size} />
+          </div>
+        ))}
+      </div>
+
       {/* Flying chips overlay across the table */}
       <div className="pointer-events-none fixed inset-0 z-40 overflow-hidden">
         {flyingChips.map((fc) => (
@@ -510,22 +947,28 @@ export const PokerTable: React.FC<PokerTableProps> = ({
           <button
             type="button"
             onClick={onExit}
-            className="min-w-[44px] min-h-[44px] -ml-2 flex items-center justify-center text-[#787873] hover:text-[#1A1A1A] transition-colors rounded-lg focus-visible:outline-2 focus-visible:outline-[#4F6D55]"
+            className="min-w-[44px] min-h-[44px] -ml-2 flex items-center justify-center text-[#787873] dark:text-[#9E9E98] hover:text-[#1A1A1A] dark:hover:text-[#F2F2EE] transition-colors rounded-lg focus-visible:outline-2 focus-visible:outline-[#4F6D55]"
             aria-label="Volver al inicio"
             title="Volver"
           >
             <ArrowLeft className="w-[18px] h-[18px]" strokeWidth={1.6} />
           </button>
-          <span className="text-[15px] font-semibold tracking-tight text-[#1A1A1A]">
+          <span className="text-[15px] font-semibold tracking-tight text-[#1A1A1A] dark:text-[#F2F2EE]">
             {roomCode ? `Sala ${roomCode}` : 'Kanso'}
           </span>
           {game.handNumber > 0 && (
             <>
-              <span className="text-[#D4D4CF] mx-1" aria-hidden="true">
+              <span className="text-[#D4D4CF] dark:text-[#3A3D38] mx-1" aria-hidden="true">
                 ·
               </span>
-              <span className="text-[12px] font-normal text-[#8A8A85] tabular-nums">
+              <span className="text-[12px] font-normal text-[#8A8A85] dark:text-[#9A9A93] tabular-nums">
                 Mano {game.handNumber}
+              </span>
+              <span className="text-[#D4D4CF] dark:text-[#3A3D38] mx-1" aria-hidden="true">
+                ·
+              </span>
+              <span className="text-[12px] font-normal text-[#8A8A85] dark:text-[#9A9A93] tabular-nums">
+                ${game.smallBlind}/${game.bigBlind}
               </span>
             </>
           )}
@@ -536,7 +979,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
             <button
               type="button"
               onClick={() => setQrModalOpen(true)}
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#787873] hover:text-[#1A1A1A] transition-colors rounded-lg focus-visible:outline-2 focus-visible:outline-[#4F6D55]"
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#787873] dark:text-[#9E9E98] hover:text-[#1A1A1A] dark:hover:text-[#F2F2EE] transition-colors rounded-lg focus-visible:outline-2 focus-visible:outline-[#4F6D55]"
               aria-label="Mostrar código QR de la sala"
               title="Compartir sala"
             >
@@ -545,21 +988,8 @@ export const PokerTable: React.FC<PokerTableProps> = ({
           )}
           <button
             type="button"
-            onClick={onToggleMute}
-            className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#787873] hover:text-[#1A1A1A] transition-colors rounded-lg focus-visible:outline-2 focus-visible:outline-[#4F6D55]"
-            aria-label={muted ? 'Activar sonido' : 'Silenciar sonido'}
-            title={muted ? 'Activar sonido' : 'Silenciar sonido'}
-          >
-            {muted ? (
-              <VolumeX className="w-[18px] h-[18px]" strokeWidth={1.6} />
-            ) : (
-              <Volume2 className="w-[18px] h-[18px]" strokeWidth={1.6} />
-            )}
-          </button>
-          <button
-            type="button"
             onClick={onOpenHelp}
-            className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-[#787873] hover:text-[#1A1A1A] transition-colors rounded-lg focus-visible:outline-2 focus-visible:outline-[#4F6D55]"
+            className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-[#787873] dark:text-[#9E9E98] hover:text-[#1A1A1A] dark:hover:text-[#F2F2EE] transition-colors rounded-lg focus-visible:outline-2 focus-visible:outline-[#4F6D55]"
             aria-label="Jerarquía de manos y opciones"
             title="Jerarquía de manos"
           >
@@ -569,32 +999,62 @@ export const PokerTable: React.FC<PokerTableProps> = ({
       </header>
 
       {/* Main Zen Table Canvas */}
-      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-8 flex flex-col justify-between py-2 sm:py-4 min-h-0">
-        {/* Top Opponents Row */}
-        <div className="flex justify-center items-start gap-4 sm:gap-10 shrink-0 min-h-[48px]">
-          {topOpponents.map((opp) => (
-            <div key={opp.id} ref={bindSeatRef(opp.id)}>
-              <PlayerSeat
-                player={opp}
-                handNumber={game.handNumber}
-                isDealer={game.handNumber > 0 && dealerPlayer?.id === opp.id}
-                isActive={activePlayer?.id === opp.id}
-                isWinner={winnerIds.has(opp.id)}
-                wonAmount={winnerAmountsById.get(opp.id) ?? 0}
-                showCards={isShowdownReveal && !opp.folded}
-                winningCardIds={winningCardIds}
-                placement="top"
-              />
+      <main className="flex-1 w-full max-w-5xl mx-auto px-3 sm:px-8 flex flex-col justify-between py-2 sm:py-4 min-h-0">
+        {/* Top Opponents Row — fixed equal grid columns prevent seat shifting regardless of name/stack */}
+        <div className="w-full flex justify-center shrink-0 min-h-[108px]">
+          {topOpponents.length > 0 && (
+            <div
+              className={`grid items-start ${
+                topOpponents.length === 3
+                  ? 'grid-cols-3 gap-1.5 sm:gap-6 w-full max-w-[366px] sm:max-w-[468px] md:max-w-[540px]'
+                  : topOpponents.length === 2
+                  ? 'grid-cols-2 gap-6 sm:gap-10 w-full max-w-[260px] sm:max-w-[332px] md:max-w-[360px]'
+                  : 'grid-cols-1 w-[124px] sm:w-[152px]'
+              }`}
+            >
+              {topOpponents.map((opp, idx) => {
+                const isFiveArchWing = opponents.length === 5 && (idx === 0 || idx === 2);
+                return (
+                  <div
+                    key={opp.id}
+                    className={`w-full min-w-0 ${isFiveArchWing ? 'mt-5 sm:mt-7 md:mt-8' : ''}`}
+                  >
+                    <div ref={bindSeatRef(opp.id)} className="w-full min-w-0">
+                      <PlayerSeat
+                        player={opp}
+                        handNumber={game.handNumber}
+                        isDealer={game.handNumber > 0 && dealerPlayer?.id === opp.id}
+                        isActive={activePlayer?.id === opp.id}
+                        isWinner={winnerIds.has(opp.id)}
+                        wonAmount={winnerAmountsById.get(opp.id) ?? 0}
+                        showCards={isShowdownReveal && !opp.folded}
+                        winningCardIds={winningCardIds}
+                        placement="top"
+                        dealtSlots={[
+                          isCardLanded(opp.id, 0),
+                          isCardLanded(opp.id, 1),
+                        ]}
+                        bindCardSlotRef={bindSeatCardSlotRef(opp.id)}
+                        onInspect={handleInspectPlayer}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
             </div>
-          ))}
+          )}
         </div>
 
         {/* Middle Section: Side Opponents + Minimalist Table Center */}
         <div className="flex-1 flex flex-col md:flex-row items-center justify-center gap-3 sm:gap-5 md:gap-8 min-h-0 my-1">
           {(leftOpponent || rightOpponent) && (
-            <div className="w-full flex items-center justify-between px-1 md:hidden shrink-0">
+            <div
+              className={`w-full flex items-end justify-between px-1 md:hidden shrink-0 ${
+                opponents.length === 5 ? 'min-h-[112px] pt-2.5 sm:pt-3' : 'min-h-[104px]'
+              }`}
+            >
               {leftOpponent ? (
-                <div ref={bindSeatRef(leftOpponent.id)}>
+                <div ref={bindSeatRef(leftOpponent.id)} className="w-[126px] sm:w-[152px] shrink-0">
                   <PlayerSeat
                     player={leftOpponent}
                     handNumber={game.handNumber}
@@ -605,13 +1065,19 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                     showCards={isShowdownReveal && !leftOpponent.folded}
                     winningCardIds={winningCardIds}
                     placement="left"
+                    dealtSlots={[
+                      isCardLanded(leftOpponent.id, 0),
+                      isCardLanded(leftOpponent.id, 1),
+                    ]}
+                    bindCardSlotRef={bindSeatCardSlotRef(leftOpponent.id)}
+                    onInspect={handleInspectPlayer}
                   />
                 </div>
               ) : (
-                <div />
+                <div className="w-[126px] sm:w-[152px] shrink-0" />
               )}
               {rightOpponent ? (
-                <div ref={bindSeatRef(rightOpponent.id)}>
+                <div ref={bindSeatRef(rightOpponent.id)} className="w-[126px] sm:w-[152px] shrink-0">
                   <PlayerSeat
                     player={rightOpponent}
                     handNumber={game.handNumber}
@@ -622,18 +1088,28 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                     showCards={isShowdownReveal && !rightOpponent.folded}
                     winningCardIds={winningCardIds}
                     placement="right"
+                    dealtSlots={[
+                      isCardLanded(rightOpponent.id, 0),
+                      isCardLanded(rightOpponent.id, 1),
+                    ]}
+                    bindCardSlotRef={bindSeatCardSlotRef(rightOpponent.id)}
+                    onInspect={handleInspectPlayer}
                   />
                 </div>
               ) : (
-                <div />
+                <div className="w-[126px] sm:w-[152px] shrink-0" />
               )}
             </div>
           )}
 
           {/* Desktop Left Seat */}
-          <div className="hidden md:flex justify-center w-36 shrink-0">
+          <div
+            className={`hidden md:flex justify-center w-40 shrink-0 ${
+              opponents.length === 5 ? 'md:pt-10' : ''
+            }`}
+          >
             {leftOpponent && (
-              <div ref={bindSeatRef(leftOpponent.id)}>
+              <div ref={bindSeatRef(leftOpponent.id)} className="w-full min-w-0">
                 <PlayerSeat
                   player={leftOpponent}
                   handNumber={game.handNumber}
@@ -644,28 +1120,37 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                   showCards={isShowdownReveal && !leftOpponent.folded}
                   winningCardIds={winningCardIds}
                   placement="top"
+                  dealtSlots={[
+                    isCardLanded(leftOpponent.id, 0),
+                    isCardLanded(leftOpponent.id, 1),
+                  ]}
+                  bindCardSlotRef={bindSeatCardSlotRef(leftOpponent.id)}
+                  onInspect={handleInspectPlayer}
                 />
               </div>
             )}
           </div>
 
           {/* Minimalist Poker Table Surface */}
-          <div className="w-full max-w-[360px] sm:max-w-[440px] md:max-w-[520px] flex-1 max-h-[224px] sm:max-h-[264px] md:max-h-[296px] min-h-[168px] bg-transparent flex flex-col items-center justify-center px-4 py-3 gap-2.5 sm:gap-3 transition-all duration-300">
+          <div
+            ref={tableSurfaceRef}
+            className="w-full max-w-[380px] sm:max-w-[460px] md:max-w-[560px] flex-1 max-h-[244px] sm:max-h-[284px] md:max-h-[316px] min-h-[176px] bg-transparent flex flex-col items-center justify-center px-2 sm:px-4 py-3 gap-2.5 sm:gap-3 transition-all duration-300"
+          >
             {game.phase === 'IDLE' ? (
               <div className="flex flex-col items-center text-center gap-1.5 animate-soft-fade">
-                <p className="text-[15px] font-medium text-[#1A1A1A] tracking-tight">
+                <p className="text-[15px] font-medium text-[#1A1A1A] dark:text-[#F2F2EE] tracking-tight">
                   Texas Hold&rsquo;em
                 </p>
-                <p className="text-[12px] text-[#8A8A85] tabular-nums">
-                  Ciegas $10 / $20 · {game.players.length} jugadores
+                <p className="text-[12px] text-[#8A8A85] dark:text-[#9A9A93] tabular-nums">
+                  Ciegas ${game.smallBlind} / ${game.bigBlind} · {game.players.length} jugadores
                 </p>
               </div>
             ) : game.phase === 'SESSION_OVER' ? (
               <div className="flex flex-col items-center text-center gap-1.5 animate-soft-fade">
-                <p className="text-[15px] font-medium text-[#1A1A1A]">
+                <p className="text-[15px] font-medium text-[#1A1A1A] dark:text-[#F2F2EE]">
                   {game.statusNote || (me.chips > 0 ? 'Mesa completada' : 'Sin fichas disponibles')}
                 </p>
-                <p className="text-[12px] text-[#787873] tabular-nums">
+                <p className="text-[12px] text-[#787873] dark:text-[#9A9A93] tabular-nums">
                   {me.chips > 0
                     ? `Tus fichas: $${me.chips.toLocaleString('es-ES')}`
                     : 'La partida ha terminado'}
@@ -705,14 +1190,14 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                         })}
                       </div>
 
-                      <span className="text-[12px] sm:text-[13px] font-semibold text-[#1A1A1A] tabular-nums">
+                      <span className="text-[12px] sm:text-[13px] font-semibold text-[#1A1A1A] dark:text-[#F2F2EE] tabular-nums">
                         Bote ${game.pot.toLocaleString('es-ES')}
                       </span>
                     </div>
                   )}
                 </div>
 
-                <div className="flex items-center justify-center gap-1.5 sm:gap-2">
+                <div className="flex items-center justify-center gap-1 sm:gap-2">
                   {[0, 1, 2, 3, 4].map((slotIdx) => {
                     const card = game.communityCards[slotIdx];
                     if (slotIdx < 3 && (card || game.phase === 'PREFLOP')) {
@@ -728,6 +1213,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                           highlighted={isWinningCard}
                           dimmed={Boolean(card && hasWinningHighlight && !isWinningCard)}
                           delayMs={slotIdx * 160}
+                          enterDelayMs={preflopBoardEnterBaseMs + slotIdx * 110}
                         />
                       );
                     }
@@ -752,15 +1238,19 @@ export const PokerTable: React.FC<PokerTableProps> = ({
 
                 <div className="h-5 flex items-center justify-center">
                   {game.phase === 'SHOWDOWN' && isHighlightActive && game.statusNote ? (
-                    <span className="text-[12px] font-medium text-[#4D6953] animate-soft-fade text-center">
+                    <span className="text-[12px] font-medium text-[#4D6953] dark:text-[#86A98D] animate-soft-fade text-center">
                       {game.statusNote}
                     </span>
                   ) : isShowdownReveal && !isHighlightActive ? (
-                    <span className="text-[11px] font-normal text-[#9B9B96] tracking-wide">
+                    <span className="text-[11px] font-normal text-[#9B9B96] dark:text-[#888882] tracking-wide">
                       Showdown
                     </span>
+                  ) : game.phase === 'PREFLOP' && game.statusNote ? (
+                    <span className="text-[11px] font-medium text-[#4D6953] dark:text-[#86A98D] animate-soft-fade tracking-wide">
+                      {game.statusNote}
+                    </span>
                   ) : PHASE_LABELS[game.phase] ? (
-                    <span className="text-[11px] font-normal text-[#9B9B96] tracking-wide">
+                    <span className="text-[11px] font-normal text-[#9B9B96] dark:text-[#888882] tracking-wide">
                       {PHASE_LABELS[game.phase]}
                     </span>
                   ) : null}
@@ -770,9 +1260,13 @@ export const PokerTable: React.FC<PokerTableProps> = ({
           </div>
 
           {/* Desktop Right Seat */}
-          <div className="hidden md:flex justify-center w-36 shrink-0">
+          <div
+            className={`hidden md:flex justify-center w-40 shrink-0 ${
+              opponents.length === 5 ? 'md:pt-10' : ''
+            }`}
+          >
             {rightOpponent && (
-              <div ref={bindSeatRef(rightOpponent.id)}>
+              <div ref={bindSeatRef(rightOpponent.id)} className="w-full min-w-0">
                 <PlayerSeat
                   player={rightOpponent}
                   handNumber={game.handNumber}
@@ -783,6 +1277,12 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                   showCards={isShowdownReveal && !rightOpponent.folded}
                   winningCardIds={winningCardIds}
                   placement="top"
+                  dealtSlots={[
+                    isCardLanded(rightOpponent.id, 0),
+                    isCardLanded(rightOpponent.id, 1),
+                  ]}
+                  bindCardSlotRef={bindSeatCardSlotRef(rightOpponent.id)}
+                  onInspect={handleInspectPlayer}
                 />
               </div>
             )}
@@ -823,116 +1323,204 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                     );
                   })}
                 </div>
-                <span className="text-[12px] font-semibold text-[#4D6953] tabular-nums">
-                  +${myWonChipsAmount.toLocaleString('es-ES')}
+                  <span className="text-[12px] font-semibold text-[#4D6953] dark:text-[#86A98D] tabular-nums">
+                    +${myWonChipsAmount.toLocaleString('es-ES')}
+                  </span>
+                </div>
+              )}
+            </div>
+
+          <div className="min-h-[96px] sm:min-h-[108px] flex flex-col justify-center">
+            {me.holeCards.length > 0 || (me.folded && game.phase !== 'IDLE' && game.phase !== 'SESSION_OVER') ? (
+              <div className="flex items-center gap-3.5 sm:gap-4">
+                {/* Fixed-size card zone on the left so info on the right never shifts on fold */}
+                <div className="w-[142px] sm:w-[160px] h-[96px] sm:h-[108px] flex items-center shrink-0">
+                  {me.holeCards.length > 0 && (!me.folded || meFoldingOut) && (
+                    <div
+                      className={`flex items-center gap-1.5 sm:gap-2 shrink-0 ${
+                        meFoldingOut ? 'animate-card-toss-up' : ''
+                      }`}
+                    >
+                      {me.holeCards.map((card, idx) => {
+                        const isWinningCard = winningCardIds.includes(card.id);
+                        const hasWinningHighlight =
+                          game.phase === 'SHOWDOWN' && winningCardIds.length > 0;
+                        const isLanded = isCardLanded(me.id, idx);
+                        const isUnflipped = isMyCardUnflipped(idx);
+                        return (
+                          <div
+                            key={`hand-${game.handNumber}-me-${idx}`}
+                            ref={(el) => {
+                              myCardSlotRefs.current[idx] = el;
+                            }}
+                            className={
+                              isLanded ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                            }
+                          >
+                            <PlayingCard
+                              card={card}
+                              faceDown={isUnflipped}
+                              size="lg"
+                              dimmed={!meFoldingOut && hasWinningHighlight && !isWinningCard}
+                              highlighted={!meFoldingOut && isWinningCard}
+                              selected={
+                                !meFoldingOut &&
+                                !isUnflipped &&
+                                cardInspect &&
+                                !me.folded &&
+                                game.phase !== 'SHOWDOWN'
+                              }
+                              onClick={
+                                !meFoldingOut && !isUnflipped
+                                  ? () => {
+                                      zenSound.playTap(400, 0.03, 0.02);
+                                      setCardInspect((v) => !v);
+                                    }
+                                  : undefined
+                              }
+                              delayMs={0}
+                              skipEnterAnimation
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Info on the right — clickable to open player's own attribute sheet */}
+                <div
+                  role={humanProfile ? 'button' : undefined}
+                  tabIndex={humanProfile ? 0 : undefined}
+                  onClick={humanProfile ? () => handleInspectPlayer(me) : undefined}
+                  onKeyDown={
+                    humanProfile
+                      ? (e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handleInspectPlayer(me);
+                          }
+                        }
+                      : undefined
+                  }
+                  title={humanProfile ? 'Ver tu ficha de atributos' : undefined}
+                  className={`flex-1 min-w-0 flex flex-col justify-center gap-1.5 ${
+                    humanProfile
+                      ? 'cursor-pointer rounded-xl py-1 px-1.5 -my-1 -mx-1.5 active:scale-[0.98] transition-transform focus-visible:outline-2 focus-visible:outline-[#4F6D55]'
+                      : ''
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {game.handNumber > 0 && dealerPlayer?.id === me.id && (
+                        <span
+                          title="Botón de repartidor"
+                          className="w-4 h-4 rounded-full bg-[#1A1A1A] dark:bg-[#F2F2EE] text-[9px] font-semibold text-white dark:text-[#141513] inline-flex items-center justify-center shrink-0"
+                        >
+                          D
+                        </span>
+                      )}
+                      <span
+                        className={`text-[13px] font-medium truncate ${
+                          isMyTurn
+                            ? 'text-[#4D6953] dark:text-[#86A98D]'
+                            : 'text-[#1A1A1A] dark:text-[#F2F2EE]'
+                        }`}
+                      >
+                        {me.name}
+                      </span>
+                    </div>
+
+                    {isMyTurn ? (
+                      <span className="text-[11px] font-medium text-[#4D6953] dark:text-[#86A98D] shrink-0">
+                        Tu turno
+                      </span>
+                    ) : me.folded ? (
+                      <span className="text-[11px] text-[#9B9B96] dark:text-[#767670] shrink-0">
+                        Retirado
+                      </span>
+                    ) : me.allIn ? (
+                      <span className="text-[11px] font-medium text-[#6E6E6A] dark:text-[#9A9A93] shrink-0">
+                        All-in
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-[21px] sm:text-[23px] font-semibold tracking-tight text-[#1A1A1A] dark:text-[#F2F2EE] tabular-nums leading-none">
+                      ${me.chips.toLocaleString('es-ES')}
+                    </span>
+                    {myWinnerInfo && (
+                      <span className="text-[13px] font-semibold text-[#4D6953] dark:text-[#86A98D] tabular-nums animate-soft-fade">
+                        +${myWinnerInfo.amount.toLocaleString('es-ES')}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="min-h-[20px] flex items-center justify-between gap-2 pt-0.5">
+                    <span className="text-[12px] text-[#787873] dark:text-[#9A9A93] truncate">
+                      {myHandHint || (me.bet > 0 ? 'En mesa' : '')}
+                    </span>
+                    {me.bet > 0 && (
+                      <div className="shrink-0">
+                        <PokerChip amount={me.bet} tone="sage" size="sm" label="$" />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div
+                role={humanProfile ? 'button' : undefined}
+                tabIndex={humanProfile ? 0 : undefined}
+                onClick={humanProfile ? () => handleInspectPlayer(me) : undefined}
+                onKeyDown={
+                  humanProfile
+                    ? (e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleInspectPlayer(me);
+                        }
+                      }
+                    : undefined
+                }
+                title={humanProfile ? 'Ver tu ficha de atributos' : undefined}
+                className={`flex items-center justify-between gap-3 py-0.5 ${
+                  humanProfile
+                    ? 'cursor-pointer rounded-xl px-1.5 -mx-1.5 active:scale-[0.98] transition-transform focus-visible:outline-2 focus-visible:outline-[#4F6D55]'
+                    : ''
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  {game.handNumber > 0 && dealerPlayer?.id === me.id && (
+                    <span
+                      title="Botón de repartidor"
+                      className="w-4 h-4 rounded-full bg-[#1A1A1A] dark:bg-[#F2F2EE] text-[9px] font-semibold text-white dark:text-[#141513] inline-flex items-center justify-center shrink-0"
+                    >
+                      D
+                    </span>
+                  )}
+                  <span
+                    className={`text-[13px] font-medium truncate ${
+                      me.folded
+                        ? 'text-[#787873] dark:text-[#8E8E88]'
+                        : 'text-[#1A1A1A] dark:text-[#F2F2EE]'
+                    }`}
+                  >
+                    {me.name}
+                  </span>
+                  {me.folded && (
+                    <span className="text-[11px] text-[#9B9B96] dark:text-[#767670] shrink-0">
+                      Retirado
+                    </span>
+                  )}
+                </div>
+                <span className="text-[17px] font-semibold tracking-tight text-[#1A1A1A] dark:text-[#F2F2EE] tabular-nums">
+                  ${me.chips.toLocaleString('es-ES')}
                 </span>
               </div>
             )}
           </div>
-
-          {me.holeCards.length > 0 ? (
-            <div className="flex items-center gap-3.5 sm:gap-4">
-              {/* Cards on the left */}
-              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                {me.holeCards.map((card, idx) => {
-                  const isWinningCard = winningCardIds.includes(card.id);
-                  const hasWinningHighlight =
-                    game.phase === 'SHOWDOWN' && winningCardIds.length > 0;
-                  return (
-                    <PlayingCard
-                      key={card.id}
-                      card={card}
-                      size="lg"
-                      dimmed={me.folded || (hasWinningHighlight && !isWinningCard)}
-                      highlighted={isWinningCard}
-                      selected={cardInspect && !me.folded && game.phase !== 'SHOWDOWN'}
-                      onClick={() => {
-                        zenSound.playTap(400, 0.03, 0.02);
-                        setCardInspect((v) => !v);
-                      }}
-                      delayMs={idx * 130}
-                    />
-                  );
-                })}
-              </div>
-
-              {/* Info on the right */}
-              <div className="flex-1 min-w-0 flex flex-col justify-center gap-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    {game.handNumber > 0 && dealerPlayer?.id === me.id && (
-                      <span
-                        title="Botón de repartidor"
-                        className="w-4 h-4 rounded-full bg-[#1A1A1A] text-[9px] font-semibold text-white inline-flex items-center justify-center shrink-0"
-                      >
-                        D
-                      </span>
-                    )}
-                    <span
-                      className={`text-[13px] font-medium truncate ${
-                        isMyTurn ? 'text-[#4D6953]' : 'text-[#1A1A1A]'
-                      }`}
-                    >
-                      {me.name}
-                    </span>
-                  </div>
-
-                  {isMyTurn ? (
-                    <span className="text-[11px] font-medium text-[#4D6953] shrink-0">
-                      Tu turno
-                    </span>
-                  ) : me.folded ? (
-                    <span className="text-[11px] text-[#9B9B96] shrink-0">Retirado</span>
-                  ) : me.allIn ? (
-                    <span className="text-[11px] font-medium text-[#6E6E6A] shrink-0">
-                      All-in
-                    </span>
-                  ) : null}
-                </div>
-
-                <div className="flex items-baseline gap-2">
-                  <span className="text-[21px] sm:text-[23px] font-semibold tracking-tight text-[#1A1A1A] tabular-nums leading-none">
-                    ${me.chips.toLocaleString('es-ES')}
-                  </span>
-                  {myWinnerInfo && (
-                    <span className="text-[13px] font-semibold text-[#4D6953] tabular-nums animate-soft-fade">
-                      +${myWinnerInfo.amount.toLocaleString('es-ES')}
-                    </span>
-                  )}
-                </div>
-
-                <div className="min-h-[20px] flex items-center justify-between gap-2 pt-0.5">
-                  <span className="text-[12px] text-[#787873] truncate">
-                    {myHandHint || (me.bet > 0 ? 'En mesa' : '')}
-                  </span>
-                  {me.bet > 0 && (
-                    <div className="shrink-0">
-                      <PokerChip amount={me.bet} tone="sage" size="sm" label="$" />
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="flex items-center justify-between gap-3 py-0.5">
-              <div className="flex items-center gap-2 min-w-0">
-                {game.handNumber > 0 && dealerPlayer?.id === me.id && (
-                  <span
-                    title="Botón de repartidor"
-                    className="w-4 h-4 rounded-full bg-[#1A1A1A] text-[9px] font-semibold text-white inline-flex items-center justify-center shrink-0"
-                  >
-                    D
-                  </span>
-                )}
-                <span className="text-[13px] font-medium text-[#1A1A1A] truncate">
-                  {me.name}
-                </span>
-              </div>
-              <span className="text-[17px] font-semibold tracking-tight text-[#1A1A1A] tabular-nums">
-                ${me.chips.toLocaleString('es-ES')}
-              </span>
-            </div>
-          )}
         </div>
       </main>
 
@@ -955,36 +1543,53 @@ export const PokerTable: React.FC<PokerTableProps> = ({
       {/* Quick QR Invite Modal when inside a room */}
       {qrModalOpen && roomCode && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1A1A1A]/20 backdrop-blur-[2px] animate-soft-fade"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1A1A1A]/25 dark:bg-black/55 backdrop-blur-[2px] animate-soft-fade"
           onClick={() => setQrModalOpen(false)}
           role="dialog"
           aria-modal="true"
           aria-label="Código de sala"
         >
           <div
-            className="w-full sm:max-w-xs bg-white rounded-t-3xl sm:rounded-3xl p-6 flex flex-col items-center gap-4 shadow-[0_16px_48px_rgba(0,0,0,0.10)]"
+            className="w-full sm:max-w-xs bg-white dark:bg-[#1E201D] rounded-t-3xl sm:rounded-3xl p-6 flex flex-col items-center gap-4 shadow-[0_16px_48px_rgba(0,0,0,0.10)]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="w-full flex items-center justify-between">
-              <span className="text-[14px] font-semibold text-[#1A1A1A]">
+              <span className="text-[14px] font-semibold text-[#1A1A1A] dark:text-[#F2F2EE]">
                 Sala {roomCode}
               </span>
               <button
                 type="button"
                 onClick={() => setQrModalOpen(false)}
-                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-[#6E6E6A] hover:text-[#1A1A1A] rounded-lg"
+                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-[#6E6E6A] dark:text-[#A8A8A2] hover:text-[#1A1A1A] dark:hover:text-[#F2F2EE] rounded-lg"
                 aria-label="Cerrar"
               >
                 <X className="w-4 h-4" strokeWidth={1.75} />
               </button>
             </div>
-            <QrCodeSvg value={inviteUrl} size={172} />
-            <p className="text-[12px] text-[#787873] text-center">
-              Código: <strong className="text-[#1A1A1A] tracking-[0.14em]">{roomCode}</strong>
+            <div className="p-2 bg-white rounded-2xl">
+              <QrCodeSvg value={inviteUrl} size={172} />
+            </div>
+            <p className="text-[12px] text-[#787873] dark:text-[#A8A8A2] text-center">
+              Código:{' '}
+              <strong className="text-[#1A1A1A] dark:text-[#F2F2EE] tracking-[0.14em]">
+                {roomCode}
+              </strong>
             </p>
           </div>
         </div>
       )}
+
+      {/* Character / Player Attributes Modal */}
+      <BotProfileModal
+        open={Boolean(
+          inspectedPlayer &&
+            (inspectedPlayer.isHuman ? humanProfile : inspectedProfile)
+        )}
+        player={inspectedPlayer}
+        profile={inspectedProfile}
+        humanProfile={inspectedPlayer?.isHuman ? humanProfile ?? null : null}
+        onClose={() => setInspectedPlayerId(null)}
+      />
     </div>
   );
 };

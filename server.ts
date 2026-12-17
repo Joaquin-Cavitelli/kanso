@@ -4,6 +4,7 @@ import path from 'path';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
   advanceRunoutStep,
+  advanceStreetTransition,
   applyPlayerAction,
   createMultiplayerGameState,
   startNextHand,
@@ -38,6 +39,7 @@ interface MultiplayerRoom {
   status: 'LOBBY' | 'PLAYING';
   members: RoomMember[];
   game: PokerGameState | null;
+  streetTimer: ReturnType<typeof setTimeout> | null;
   runoutTimer: ReturnType<typeof setTimeout> | null;
   disconnectTimer: ReturnType<typeof setTimeout> | null;
   lastActivity: number;
@@ -137,6 +139,26 @@ function syncMemberChipsFromGame(room: MultiplayerRoom) {
   }
 }
 
+function scheduleStreetTransitionIfNeeded(room: MultiplayerRoom) {
+  if (room.streetTimer) {
+    clearTimeout(room.streetTimer);
+    room.streetTimer = null;
+  }
+  if (!room.game || !room.game.awaitingNextStreet) return;
+
+  const delayMs = room.game.phase === 'RIVER' ? 850 : 1050;
+  room.streetTimer = setTimeout(() => {
+    room.streetTimer = null;
+    if (!room.game || !room.game.awaitingNextStreet) return;
+    room.game = advanceStreetTransition(room.game);
+    syncMemberChipsFromGame(room);
+    broadcastRoom(room);
+    scheduleStreetTransitionIfNeeded(room);
+    scheduleRunoutIfNeeded(room);
+    scheduleDisconnectAutoAct(room);
+  }, delayMs);
+}
+
 function scheduleRunoutIfNeeded(room: MultiplayerRoom) {
   if (room.runoutTimer) {
     clearTimeout(room.runoutTimer);
@@ -161,6 +183,7 @@ function scheduleDisconnectAutoAct(room: MultiplayerRoom) {
   }
   if (!room.game || room.status !== 'PLAYING') return;
   if (
+    room.game.awaitingNextStreet ||
     room.game.phase === 'IDLE' ||
     room.game.phase === 'SHOWDOWN' ||
     room.game.phase === 'SESSION_OVER' ||
@@ -190,6 +213,7 @@ function scheduleDisconnectAutoAct(room: MultiplayerRoom) {
     });
     syncMemberChipsFromGame(room);
     broadcastRoom(room);
+    scheduleStreetTransitionIfNeeded(room);
     scheduleRunoutIfNeeded(room);
     scheduleDisconnectAutoAct(room);
   }, 8000);
@@ -238,6 +262,7 @@ function removeMemberFromRoom(room: MultiplayerRoom, token: string) {
   }
 
   if (room.members.length === 0) {
+    if (room.streetTimer) clearTimeout(room.streetTimer);
     if (room.runoutTimer) clearTimeout(room.runoutTimer);
     if (room.disconnectTimer) clearTimeout(room.disconnectTimer);
     rooms.delete(room.code);
@@ -267,6 +292,7 @@ function removeMemberFromRoom(room: MultiplayerRoom, token: string) {
   }
 
   broadcastRoom(room);
+  scheduleStreetTransitionIfNeeded(room);
   scheduleRunoutIfNeeded(room);
 }
 
@@ -323,6 +349,7 @@ async function startServer() {
           status: 'LOBBY',
           members: [member],
           game: null,
+          streetTimer: null,
           runoutTimer: null,
           disconnectTimer: null,
           lastActivity: Date.now(),
@@ -446,6 +473,7 @@ async function startServer() {
         room.game = applyPlayerAction(room.game, member.seatIndex, msg.action);
         syncMemberChipsFromGame(room);
         broadcastRoom(room);
+        scheduleStreetTransitionIfNeeded(room);
         scheduleRunoutIfNeeded(room);
         scheduleDisconnectAutoAct(room);
         return;
@@ -459,6 +487,7 @@ async function startServer() {
         room.game = startNextHand(room.game, { multiplayer: true });
         syncMemberChipsFromGame(room);
         broadcastRoom(room);
+        scheduleStreetTransitionIfNeeded(room);
         scheduleRunoutIfNeeded(room);
         scheduleDisconnectAutoAct(room);
         return;
@@ -483,6 +512,7 @@ async function startServer() {
         room.status = 'PLAYING';
         room.game = startNextHand(initial, { multiplayer: true });
         broadcastRoom(room);
+        scheduleStreetTransitionIfNeeded(room);
         scheduleRunoutIfNeeded(room);
         scheduleDisconnectAutoAct(room);
         return;
@@ -508,6 +538,7 @@ async function startServer() {
     const cutoff = Date.now() - 30 * 60 * 1000;
     for (const [code, room] of rooms.entries()) {
       if (room.lastActivity < cutoff && room.members.every((m) => !m.connected)) {
+        if (room.streetTimer) clearTimeout(room.streetTimer);
         if (room.runoutTimer) clearTimeout(room.runoutTimer);
         if (room.disconnectTimer) clearTimeout(room.disconnectTimer);
         rooms.delete(code);

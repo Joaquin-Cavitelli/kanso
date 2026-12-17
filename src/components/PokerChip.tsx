@@ -17,8 +17,8 @@ export const PokerChip: React.FC<PokerChipProps> = ({
   const circleSize = size === 'sm' ? 'w-4 h-4' : 'w-[18px] h-[18px]';
   const textClass =
     size === 'sm'
-      ? 'text-[11px] font-medium text-[#4A4A46]'
-      : 'text-[13px] font-semibold text-[#1A1A1A]';
+      ? 'text-[11px] font-medium text-[#4A4A46] dark:text-[#B8B8B0]'
+      : 'text-[13px] font-semibold text-[#1A1A1A] dark:text-[#F2F2EE]';
 
   return (
     <div className="inline-flex items-center gap-1.5 tabular-nums select-none animate-soft-fade">

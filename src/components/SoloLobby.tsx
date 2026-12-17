@@ -14,14 +14,14 @@ interface SoloLobbyProps {
 
 const DIFFICULTY_OPTIONS: Array<{ id: Difficulty; label: string }> = [
   { id: 'easy', label: 'Fácil' },
-  { id: 'normal', label: 'Normal' },
-  { id: 'hard', label: 'Difícil' },
+  { id: 'normal', label: 'Intermedio' },
+  { id: 'hard', label: 'Profesional' },
 ];
 
 const DIFFICULTY_LABELS: Record<Difficulty, string> = {
   easy: 'Fácil',
-  normal: 'Normal',
-  hard: 'Difícil',
+  normal: 'Intermedio',
+  hard: 'Profesional',
 };
 
 const PHASE_LABELS: Record<string, string> = {
@@ -34,12 +34,10 @@ const PHASE_LABELS: Record<string, string> = {
   SHOWDOWN: 'Mano finalizada',
 };
 
-const RIVAL_NAMES = ['Kenji', 'Sora', 'Hana', 'Ren', 'Mei'];
-
 function formatRivalList(count: number): string {
-  const names = RIVAL_NAMES.slice(0, count);
-  if (names.length === 1) return `Contra ${names[0]}`;
-  return `Contra ${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}`;
+  return count === 1
+    ? '1 rival aleatorio (de 20)'
+    : `${count} rivales aleatorios (de 20)`;
 }
 
 export const SoloLobby: React.FC<SoloLobbyProps> = ({
@@ -97,30 +95,32 @@ export const SoloLobby: React.FC<SoloLobbyProps> = ({
   }, [savedGame, canContinue]);
 
   return (
-    <div className="min-h-[100dvh] w-full bg-white text-[#1A1A1A] flex flex-col justify-between px-5 sm:px-8 py-5">
+    <div className="min-h-[100dvh] w-full bg-white dark:bg-[#141513] text-[#1A1A1A] dark:text-[#F2F2EE] flex flex-col justify-between px-5 sm:px-8 py-5 transition-colors duration-200">
       <header className="w-full max-w-md mx-auto flex items-center justify-between h-11">
         <button
           type="button"
           onClick={onBackHome}
-          className="min-h-[44px] -ml-2 px-2 inline-flex items-center gap-1.5 text-[13px] font-medium text-[#6E6E6A] hover:text-[#1A1A1A] transition-colors rounded-lg"
+          className="min-h-[44px] -ml-2 px-2 inline-flex items-center gap-1.5 text-[13px] font-medium text-[#6E6E6A] dark:text-[#A8A8A2] hover:text-[#1A1A1A] dark:hover:text-[#F2F2EE] transition-colors rounded-lg"
         >
           <ArrowLeft className="w-4 h-4" strokeWidth={1.75} />
           Inicio
         </button>
-        <span className="text-[14px] font-medium text-[#1A1A1A]">Jugar solo</span>
+        <span className="text-[14px] font-medium text-[#1A1A1A] dark:text-[#F2F2EE]">
+          Jugar solo
+        </span>
         <div className="w-14" />
       </header>
 
       <main className="flex-1 w-full max-w-md mx-auto flex flex-col justify-center py-6 gap-7 animate-soft-fade">
         {canContinue && (
-          <div className="grid grid-cols-2 p-1 rounded-2xl bg-[#F4F4F1]">
+          <div className="grid grid-cols-2 p-1 rounded-2xl bg-[#F4F4F1] dark:bg-[#242723]">
             <button
               type="button"
               onClick={() => setTab('continue')}
               className={`min-h-[40px] rounded-xl text-[13px] font-medium transition-all ${
                 tab === 'continue'
-                  ? 'bg-white text-[#1A1A1A] shadow-[0_1px_2px_rgba(0,0,0,0.04)]'
-                  : 'text-[#6E6E6A] hover:text-[#1A1A1A]'
+                  ? 'bg-white dark:bg-[#1E201D] text-[#1A1A1A] dark:text-[#F2F2EE] shadow-[0_1px_2px_rgba(0,0,0,0.04)]'
+                  : 'text-[#6E6E6A] dark:text-[#A8A8A2] hover:text-[#1A1A1A] dark:hover:text-[#F2F2EE]'
               }`}
             >
               Continuar
@@ -130,8 +130,8 @@ export const SoloLobby: React.FC<SoloLobbyProps> = ({
               onClick={() => setTab('new')}
               className={`min-h-[40px] rounded-xl text-[13px] font-medium transition-all ${
                 tab === 'new'
-                  ? 'bg-white text-[#1A1A1A] shadow-[0_1px_2px_rgba(0,0,0,0.04)]'
-                  : 'text-[#6E6E6A] hover:text-[#1A1A1A]'
+                  ? 'bg-white dark:bg-[#1E201D] text-[#1A1A1A] dark:text-[#F2F2EE] shadow-[0_1px_2px_rgba(0,0,0,0.04)]'
+                  : 'text-[#6E6E6A] dark:text-[#A8A8A2] hover:text-[#1A1A1A] dark:hover:text-[#F2F2EE]'
               }`}
             >
               Nueva partida
@@ -141,8 +141,8 @@ export const SoloLobby: React.FC<SoloLobbyProps> = ({
 
         {tab === 'continue' && savedSummary ? (
           <div className="flex flex-col gap-5 animate-soft-fade">
-            <div className="rounded-3xl bg-[#F6F6F3] p-5 flex flex-col gap-4">
-              <div className="flex items-center justify-between text-[12px] text-[#787873]">
+            <div className="rounded-3xl bg-[#F6F6F3] dark:bg-[#1E201D] p-5 flex flex-col gap-4">
+              <div className="flex items-center justify-between text-[12px] text-[#787873] dark:text-[#9E9E98]">
                 <span className="tabular-nums">Mano {savedSummary.handNumber}</span>
                 <span>
                   {savedSummary.diffLabel} · {savedSummary.activeRivals}{' '}
@@ -151,20 +151,20 @@ export const SoloLobby: React.FC<SoloLobbyProps> = ({
               </div>
 
               <div className="flex items-baseline justify-between gap-4">
-                <span className="text-[26px] font-semibold tracking-tight text-[#1A1A1A] tabular-nums">
+                <span className="text-[26px] font-semibold tracking-tight text-[#1A1A1A] dark:text-[#F2F2EE] tabular-nums">
                   ${savedSummary.chips.toLocaleString('es-ES')}
                 </span>
-                <span className="text-[12px] text-[#6E6E6A]">Tus fichas</span>
+                <span className="text-[12px] text-[#6E6E6A] dark:text-[#A8A8A2]">Tus fichas</span>
               </div>
 
               {/* Hand description & cards */}
               <div className="pt-2 flex items-center justify-between gap-3">
                 <div className="flex flex-col gap-0.5">
-                  <span className="text-[13px] font-medium text-[#1A1A1A]">
+                  <span className="text-[13px] font-medium text-[#1A1A1A] dark:text-[#F2F2EE]">
                     {savedSummary.description}
                   </span>
                   {savedSummary.handEval && (
-                    <span className="text-[12px] text-[#4D6953]">
+                    <span className="text-[12px] text-[#4D6953] dark:text-[#86A98D]">
                       {savedSummary.handEval}
                     </span>
                   )}
@@ -200,7 +200,7 @@ export const SoloLobby: React.FC<SoloLobbyProps> = ({
                   onDeleteSaved();
                   setTab('new');
                 }}
-                className="w-full min-h-[44px] rounded-2xl text-[13px] font-medium text-[#B5453A] hover:bg-[#FDF6F5] active:scale-[0.985] transition-all"
+                className="w-full min-h-[44px] rounded-2xl text-[13px] font-medium text-[#B5453A] dark:text-[#E07A70] hover:bg-[#FDF6F5] dark:hover:bg-[#2B201F] active:scale-[0.985] transition-all"
               >
                 Eliminar partida
               </button>
@@ -210,7 +210,9 @@ export const SoloLobby: React.FC<SoloLobbyProps> = ({
           <div className="flex flex-col gap-6 animate-soft-fade">
             {/* Difficulty selector */}
             <div className="flex flex-col gap-2">
-              <span className="text-[12px] font-medium text-[#6E6E6A]">Dificultad</span>
+              <span className="text-[12px] font-medium text-[#6E6E6A] dark:text-[#A8A8A2]">
+                Dificultad
+              </span>
               <div className="grid grid-cols-3 gap-2">
                 {DIFFICULTY_OPTIONS.map((opt) => {
                   const active = difficulty === opt.id;
@@ -222,7 +224,7 @@ export const SoloLobby: React.FC<SoloLobbyProps> = ({
                       className={`min-h-[48px] rounded-2xl text-[13px] font-medium transition-all active:scale-[0.98] ${
                         active
                           ? 'bg-[#4F6D55] text-white'
-                          : 'bg-[#F4F4F1] text-[#6E6E6A] hover:bg-[#EAEAE5] hover:text-[#1A1A1A]'
+                          : 'bg-[#F4F4F1] dark:bg-[#242723] text-[#6E6E6A] dark:text-[#A8A8A2] hover:bg-[#EAEAE5] dark:hover:bg-[#2E322D] hover:text-[#1A1A1A] dark:hover:text-[#F2F2EE]'
                       }`}
                     >
                       {opt.label}
@@ -235,8 +237,12 @@ export const SoloLobby: React.FC<SoloLobbyProps> = ({
             {/* Rival count selector */}
             <div className="flex flex-col gap-2">
               <div className="flex items-baseline justify-between">
-                <span className="text-[12px] font-medium text-[#6E6E6A]">Rivales</span>
-                <span className="text-[12px] text-[#8A8A85]">{formatRivalList(opponentCount)}</span>
+                <span className="text-[12px] font-medium text-[#6E6E6A] dark:text-[#A8A8A2]">
+                  Rivales
+                </span>
+                <span className="text-[12px] text-[#8A8A85] dark:text-[#9A9A93]">
+                  {formatRivalList(opponentCount)}
+                </span>
               </div>
               <div className="grid grid-cols-5 gap-2">
                 {[1, 2, 3, 4, 5].map((count) => {
@@ -249,7 +255,7 @@ export const SoloLobby: React.FC<SoloLobbyProps> = ({
                       className={`min-h-[48px] rounded-2xl text-[14px] font-medium tabular-nums transition-all active:scale-[0.98] ${
                         active
                           ? 'bg-[#4F6D55] text-white'
-                          : 'bg-[#F4F4F1] text-[#6E6E6A] hover:bg-[#EAEAE5] hover:text-[#1A1A1A]'
+                          : 'bg-[#F4F4F1] dark:bg-[#242723] text-[#6E6E6A] dark:text-[#A8A8A2] hover:bg-[#EAEAE5] dark:hover:bg-[#2E322D] hover:text-[#1A1A1A] dark:hover:text-[#F2F2EE]'
                       }`}
                     >
                       {count}

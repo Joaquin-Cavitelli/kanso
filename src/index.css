@@ -1,8 +1,13 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
 
 @layer base {
   :root {
-    --font-sans: 'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-sans: 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     --bg-canvas: #ffffff;
     --bg-subtle: #fafafa;
     --ink-primary: #1a1a1a;
@@ -13,6 +18,15 @@
     --sage-accent-hover: #4d6953;
     --sage-tint: #f2f5f2;
     --suit-red: #b5453a;
+  }
+
+  html.dark {
+    --bg-canvas: #141513;
+    --bg-subtle: #1c1e1b;
+    --ink-primary: #f2f2ee;
+    --ink-secondary: #a8a8a2;
+    --ink-muted: #767670;
+    --line-hairline: #2e312d;
   }
 
   html,
@@ -32,7 +46,11 @@
 @keyframes card-enter {
   0% {
     opacity: 0;
-    transform: translateY(8px) scale(0.96);
+    transform: translateY(-8px) scale(0.88);
+  }
+  1% {
+    opacity: 1;
+    transform: translateY(-8px) scale(0.88);
   }
   100% {
     opacity: 1;
@@ -74,6 +92,66 @@
   }
 }
 
+@keyframes card-toss-up {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  82% {
+    opacity: 1;
+    transform: translate3d(0, -46px, 0) rotate(-7deg) scale(0.72);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -58px, 0) rotate(-9deg) scale(0.62);
+  }
+}
+
+@keyframes card-toss-down {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  82% {
+    opacity: 1;
+    transform: translate3d(0, 32px, 0) rotate(6deg) scale(0.74);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 42px, 0) rotate(8deg) scale(0.64);
+  }
+}
+
+@keyframes card-toss-down-right {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  82% {
+    opacity: 1;
+    transform: translate3d(30px, 20px, 0) rotate(9deg) scale(0.74);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(40px, 28px, 0) rotate(12deg) scale(0.64);
+  }
+}
+
+@keyframes card-toss-down-left {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  82% {
+    opacity: 1;
+    transform: translate3d(-30px, 20px, 0) rotate(-9deg) scale(0.74);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-40px, 28px, 0) rotate(-12deg) scale(0.64);
+  }
+}
+
 .animate-card-enter {
   animation: card-enter 620ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -88,6 +166,22 @@
 
 .animate-pot-pulse {
   animation: pot-pulse 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-card-toss-up {
+  animation: card-toss-up 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-card-toss-down {
+  animation: card-toss-down 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-card-toss-down-right {
+  animation: card-toss-down-right 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-card-toss-down-left {
+  animation: card-toss-down-left 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* 3D card flip utilities */
@@ -108,6 +202,7 @@
   inset: 0;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
+  transform: rotateY(0deg);
 }
 
 .card-3d-back {
@@ -132,6 +227,10 @@ input[type='range'].zen-slider::-webkit-slider-runnable-track {
   border-radius: 999px;
 }
 
+html.dark input[type='range'].zen-slider::-webkit-slider-runnable-track {
+  background: #323530;
+}
+
 input[type='range'].zen-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
@@ -145,6 +244,11 @@ input[type='range'].zen-slider::-webkit-slider-thumb {
   transition: transform 150ms ease, border-color 150ms ease;
 }
 
+html.dark input[type='range'].zen-slider::-webkit-slider-thumb {
+  background: #1e201d;
+  border-color: #7a9b80;
+}
+
 input[type='range'].zen-slider:active::-webkit-slider-thumb {
   transform: scale(1.12);
 }
@@ -153,6 +257,10 @@ input[type='range'].zen-slider::-moz-range-track {
   height: 2px;
   background: #e2e2df;
   border-radius: 999px;
+}
+
+html.dark input[type='range'].zen-slider::-moz-range-track {
+  background: #323530;
 }
 
 input[type='range'].zen-slider::-moz-range-thumb {
@@ -164,11 +272,20 @@ input[type='range'].zen-slider::-moz-range-thumb {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
 }
 
+html.dark input[type='range'].zen-slider::-moz-range-thumb {
+  background: #1e201d;
+  border-color: #7a9b80;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-card-enter,
   .animate-soft-fade,
   .animate-chip-land,
-  .animate-pot-pulse {
+  .animate-pot-pulse,
+  .animate-card-toss-up,
+  .animate-card-toss-down,
+  .animate-card-toss-down-right,
+  .animate-card-toss-down-left {
     animation: none !important;
   }
 
