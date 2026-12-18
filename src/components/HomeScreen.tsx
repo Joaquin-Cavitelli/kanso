@@ -26,14 +26,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           type="button"
           onClick={onOpenProfile}
           className="inline-flex flex-col items-start text-left min-h-[44px] px-3 py-1.5 -ml-3 rounded-xl text-[#1A1A1A] dark:text-[#F2F2EE] hover:bg-[#F4F4F1] dark:hover:bg-[#222521] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#4F6D55]"
-          aria-label={`Ver perfil: ${equippedTitle.title} ${equippedTitle.kanji}, ${equippedTitle.meaning}, ${xp.toLocaleString('es-ES')} puntos de experiencia`}
+          aria-label={`Ver perfil: ${equippedTitle.title}, ${equippedTitle.meaning}, ${xp.toLocaleString('es-ES')} puntos de experiencia`}
         >
           <span className="inline-flex items-center gap-2 text-[13.5px] leading-snug">
             <span className="font-semibold tracking-tight">
-              {equippedTitle.title}{' '}
-              <span className="font-normal text-[#4F6D55] dark:text-[#86A98D]">
-                {equippedTitle.kanji}
-              </span>
+              {equippedTitle.title}
             </span>
             <span className="text-[#B8B8B2] dark:text-[#555852]" aria-hidden="true">
               ·
