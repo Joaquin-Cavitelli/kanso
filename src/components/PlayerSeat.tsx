@@ -14,6 +14,7 @@ interface PlayerSeatProps {
   showCards: boolean;
   winningCardIds: string[];
   placement: 'left' | 'top' | 'right';
+  hideCardSlots?: boolean;
   dealtSlots?: [boolean, boolean];
   bindCardSlotRef?: (slotIdx: number) => (node: HTMLDivElement | null) => void;
   onInspect?: (player: Player) => void;
@@ -29,6 +30,7 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
   showCards,
   winningCardIds,
   placement,
+  hideCardSlots = false,
   dealtSlots = [true, true],
   bindCardSlotRef,
   onInspect,
@@ -102,7 +104,7 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
           canInspect ? 'cursor-pointer hover:opacity-50 transition-opacity' : ''
         }`}
       >
-        <div className="h-12 w-full shrink-0" aria-hidden="true" />
+        {!hideCardSlots && <div className="h-12 w-full shrink-0" aria-hidden="true" />}
         <div className={`w-full min-w-0 flex flex-col ${alignClass}`}>
           <span className="text-[11.5px] sm:text-[12px] font-medium text-[#9B9B96] dark:text-[#767670] leading-tight truncate max-w-full">
             {player.name}
@@ -116,7 +118,7 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
   }
 
   const hasCards = player.holeCards.length > 0 || Boolean(player.hasHiddenCards);
-  const shouldRenderCards = hasCards && (!player.folded || foldingOut);
+  const shouldRenderCards = !hideCardSlots && hasCards && (!player.folded || foldingOut);
   const tossAnimClass =
     placement === 'left'
       ? 'animate-card-toss-down-right'
@@ -136,7 +138,8 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
       }`}
     >
       {/* Fixed card slot height prevents seat name/stack from shifting when folded */}
-      <div className={`h-12 w-full flex items-center ${cardsJustifyClass} shrink-0`}>
+      {!hideCardSlots && (
+        <div className={`h-12 w-full flex items-center ${cardsJustifyClass} shrink-0`}>
         {shouldRenderCards && (
           <div
             className={`flex items-center -space-x-2 py-0.5 ${
@@ -183,7 +186,8 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
             })}
           </div>
         )}
-      </div>
+        </div>
+      )}
 
       {/* Name & stack as clean unboxed typography */}
       <div className={`w-full min-w-0 flex flex-col ${alignClass}`}>

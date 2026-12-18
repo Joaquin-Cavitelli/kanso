@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Check, Copy, QrCode, Share2 } from 'lucide-react';
-import { RoomStateView } from '../poker/types';
+import { RoomGameMode, RoomStateView } from '../poker/types';
 import { QrCodeSvg } from './QrCodeSvg';
 import { QrScannerModal } from './QrScannerModal';
 
@@ -12,7 +12,7 @@ interface FriendsLobbyProps {
   connecting: boolean;
   errorMsg: string | null;
   onBackHome: () => void;
-  onCreateRoom: (name: string, startingStack: number) => void;
+  onCreateRoom: (name: string, startingStack: number, mode: RoomGameMode) => void;
   onJoinRoom: (code: string, name: string) => void;
   onStartGame: () => void;
   onLeaveRoom: () => void;
@@ -37,6 +37,7 @@ export const FriendsLobby: React.FC<FriendsLobbyProps> = ({
   const [name, setName] = useState(initialName);
   const [roomCode, setRoomCode] = useState(initialRoomCode);
   const [startingStack, setStartingStack] = useState<1000 | 2500>(1000);
+  const [mode, setMode] = useState<RoomGameMode>('virtual');
   const [scannerOpen, setScannerOpen] = useState(false);
   const [copiedType, setCopiedType] = useState<'code' | 'link' | null>(null);
 
@@ -153,12 +154,15 @@ export const FriendsLobby: React.FC<FriendsLobbyProps> = ({
           {/* Right / Bottom: Seated Players List */}
           <div className="w-full md:w-1/2 flex flex-col justify-between gap-4">
             <div className="flex flex-col gap-3">
-              <div className="flex items-baseline justify-between">
+              <div className="flex items-baseline justify-between gap-2">
                 <h2 className="text-[14px] font-semibold text-[#1A1A1A] dark:text-[#F2F2EE]">
                   Jugadores en la mesa
                 </h2>
-                <span className="text-[12px] text-[#8A8A85] dark:text-[#9A9A93] tabular-nums">
-                  ${room.startingStack.toLocaleString('es-ES')} iniciales
+                <span className="text-[12px] text-[#8A8A85] dark:text-[#9A9A93] tabular-nums text-right">
+                  {room.mode === 'physical_cards'
+                    ? 'Cartas físicas · Fichas virtuales'
+                    : 'Todo virtual'}{' '}
+                  · ${room.startingStack.toLocaleString('es-ES')}
                 </span>
               </div>
 
@@ -288,58 +292,106 @@ export const FriendsLobby: React.FC<FriendsLobbyProps> = ({
         </div>
 
         <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (tab === 'create' && canCreate) {
-              onCreateRoom(name.trim(), startingStack);
-            } else if (tab === 'join' && canJoin) {
-              onJoinRoom(roomCode.trim().toUpperCase(), name.trim());
-            }
-          }}
-          className="flex flex-col gap-5"
-        >
-          {/* Player Name */}
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="player-name" className="text-[12px] font-medium text-[#6E6E6A] dark:text-[#A8A8A2]">
-              Tu nombre
-            </label>
-            <input
-              id="player-name"
-              type="text"
-              maxLength={16}
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value);
-                if (errorMsg) onClearError();
-              }}
-              placeholder="Ej. Sofía"
-              className="w-full min-h-[48px] px-4 rounded-2xl bg-[#F4F4F1] dark:bg-[#242723] focus:bg-[#ECECE8] dark:focus:bg-[#2C302B] text-[15px] text-[#1A1A1A] dark:text-[#F2F2EE] placeholder:text-[#A8A8A2] dark:placeholder:text-[#686B65] focus:outline-none transition-colors"
-            />
-          </div>
-
-          {tab === 'create' ? (
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (tab === 'create' && canCreate) {
+                onCreateRoom(name.trim(), startingStack, mode);
+              } else if (tab === 'join' && canJoin) {
+                onJoinRoom(roomCode.trim().toUpperCase(), name.trim());
+              }
+            }}
+            className="flex flex-col gap-5"
+          >
+            {/* Player Name */}
             <div className="flex flex-col gap-1.5">
-              <span className="text-[12px] font-medium text-[#6E6E6A] dark:text-[#A8A8A2]">
-                Fichas iniciales
-              </span>
-              <div className="grid grid-cols-2 gap-2.5">
-                {([1000, 2500] as const).map((stack) => (
-                  <button
-                    key={stack}
-                    type="button"
-                    onClick={() => setStartingStack(stack)}
-                    className={`min-h-[48px] rounded-2xl text-[14px] font-medium tabular-nums transition-all active:scale-[0.98] ${
-                      startingStack === stack
-                        ? 'bg-[#4F6D55] text-white shadow-[0_2px_10px_rgba(79,109,85,0.16)]'
-                        : 'bg-[#F4F4F1] dark:bg-[#242723] text-[#6E6E6A] dark:text-[#A8A8A2] hover:bg-[#EAEAE5] dark:hover:bg-[#2E322D] hover:text-[#1A1A1A] dark:hover:text-[#F2F2EE]'
-                    }`}
-                  >
-                    ${stack.toLocaleString('es-ES')}
-                  </button>
-                ))}
-              </div>
+              <label htmlFor="player-name" className="text-[12px] font-medium text-[#6E6E6A] dark:text-[#A8A8A2]">
+                Tu nombre
+              </label>
+              <input
+                id="player-name"
+                type="text"
+                maxLength={16}
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  if (errorMsg) onClearError();
+                }}
+                placeholder="Ej. Sofía"
+                className="w-full min-h-[48px] px-4 rounded-2xl bg-[#F4F4F1] dark:bg-[#242723] focus:bg-[#ECECE8] dark:focus:bg-[#2C302B] text-[15px] text-[#1A1A1A] dark:text-[#F2F2EE] placeholder:text-[#A8A8A2] dark:placeholder:text-[#686B65] focus:outline-none transition-colors"
+              />
             </div>
-          ) : (
+
+            {tab === 'create' ? (
+              <div className="flex flex-col gap-4">
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-[12px] font-medium text-[#6E6E6A] dark:text-[#A8A8A2]">
+                    Modalidad
+                  </span>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {(
+                      [
+                        {
+                          id: 'virtual' as const,
+                          title: 'Todo virtual',
+                          desc: 'Cartas y fichas en la app',
+                        },
+                        {
+                          id: 'physical_cards' as const,
+                          title: 'Cartas físicas',
+                          desc: 'Cartas en mesa · fichas aquí',
+                        },
+                      ] as const
+                    ).map((option) => (
+                      <button
+                        key={option.id}
+                        type="button"
+                        onClick={() => setMode(option.id)}
+                        className={`min-h-[58px] px-3 py-2 rounded-2xl text-left flex flex-col justify-center gap-0.5 transition-all active:scale-[0.98] ${
+                          mode === option.id
+                            ? 'bg-[#4F6D55] text-white shadow-[0_2px_10px_rgba(79,109,85,0.16)]'
+                            : 'bg-[#F4F4F1] dark:bg-[#242723] text-[#1A1A1A] dark:text-[#F2F2EE] hover:bg-[#EAEAE5] dark:hover:bg-[#2E322D]'
+                        }`}
+                      >
+                        <span className="text-[13px] font-medium leading-tight">
+                          {option.title}
+                        </span>
+                        <span
+                          className={`text-[11px] leading-tight ${
+                            mode === option.id
+                              ? 'text-white/85'
+                              : 'text-[#6E6E6A] dark:text-[#A8A8A2]'
+                          }`}
+                        >
+                          {option.desc}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-[12px] font-medium text-[#6E6E6A] dark:text-[#A8A8A2]">
+                    Fichas iniciales
+                  </span>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {([1000, 2500] as const).map((stack) => (
+                      <button
+                        key={stack}
+                        type="button"
+                        onClick={() => setStartingStack(stack)}
+                        className={`min-h-[48px] rounded-2xl text-[14px] font-medium tabular-nums transition-all active:scale-[0.98] ${
+                          startingStack === stack
+                            ? 'bg-[#4F6D55] text-white shadow-[0_2px_10px_rgba(79,109,85,0.16)]'
+                            : 'bg-[#F4F4F1] dark:bg-[#242723] text-[#6E6E6A] dark:text-[#A8A8A2] hover:bg-[#EAEAE5] dark:hover:bg-[#2E322D] hover:text-[#1A1A1A] dark:hover:text-[#F2F2EE]'
+                        }`}
+                      >
+                        ${stack.toLocaleString('es-ES')}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) : (
             <div className="flex flex-col gap-1.5">
               <label htmlFor="room-code" className="text-[12px] font-medium text-[#6E6E6A] dark:text-[#A8A8A2]">
                 Código de sala

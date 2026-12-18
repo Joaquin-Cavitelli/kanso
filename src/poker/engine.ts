@@ -191,7 +191,8 @@ export function createMultiplayerGameState(
     connected: boolean;
     rankTitle?: string;
     rankKanji?: string;
-  }>
+  }>,
+  options: { physicalCards?: boolean } = {}
 ): PokerGameState {
   const players: Player[] = participants.map((p) => ({
     id: p.seatIndex,
@@ -213,6 +214,7 @@ export function createMultiplayerGameState(
   }));
 
   return {
+    physicalCards: Boolean(options.physicalCards),
     phase: 'IDLE',
     handNumber: 0,
     players,
@@ -230,6 +232,7 @@ export function createMultiplayerGameState(
     winners: [],
     statusNote: '',
     awaitingNextStreet: false,
+    awaitingWinnerSelection: false,
   };
 }
 
@@ -311,7 +314,8 @@ export function startNextHand(
     };
   }
 
-  const deck = createShuffledDeck(options.rng);
+  const isPhysicalCards = Boolean(prevState.physicalCards);
+  const deck = isPhysicalCards ? [] : createShuffledDeck(options.rng);
   const nextDealer =
     prevState.handNumber === 0
       ? players.findIndex((p) => !p.eliminated)
@@ -323,12 +327,14 @@ export function startNextHand(
     : getNextSeatIndex(players, nextDealer, (p) => !p.eliminated);
   const bbIndex = getNextSeatIndex(players, sbIndex, (p) => !p.eliminated);
 
-  for (let c = 0; c < 2; c++) {
-    for (let offset = 1; offset <= players.length; offset++) {
-      const idx = (nextDealer + offset) % players.length;
-      if (!players[idx].eliminated) {
-        const card = deck.pop();
-        if (card) players[idx].holeCards.push(card);
+  if (!isPhysicalCards) {
+    for (let c = 0; c < 2; c++) {
+      for (let offset = 1; offset <= players.length; offset++) {
+        const idx = (nextDealer + offset) % players.length;
+        if (!players[idx].eliminated) {
+          const card = deck.pop();
+          if (card) players[idx].holeCards.push(card);
+        }
       }
     }
   }
@@ -352,9 +358,9 @@ export function startNextHand(
 
   const canActCount = players.filter((p) => !p.eliminated && !p.folded && !p.allIn).length;
   if (canActCount <= 1 && firstActor === -1) {
-    return {
+    const allInBase: PokerGameState = {
       ...prevState,
-      phase: 'RUNOUT',
+      phase: isPhysicalCards ? 'SHOWDOWN' : 'RUNOUT',
       handNumber: nextHandNumber,
       players,
       deck,
@@ -370,12 +376,19 @@ export function startNextHand(
       bigBlind,
       winners: [],
       statusNote: 'Todos all-in',
+      awaitingNextStreet: false,
+      awaitingWinnerSelection: false,
+      winnerSelectionContenderIds: undefined,
+      resolvedContributedCap: undefined,
+      settledShowdownWinners: undefined,
+      remainingSidePotAmount: undefined,
       preflopRaiseCount: 0,
       preflopAggressorId: null,
       openRaiserId: null,
       flopBetCount: 0,
       cbetActive: false,
     };
+    return isPhysicalCards ? resolveShowdown(allInBase) : allInBase;
   }
 
   return {
@@ -397,6 +410,11 @@ export function startNextHand(
     winners: [],
     statusNote: blindsIncreased ? `Suben las ciegas: $${smallBlind} / $${bigBlind}` : '',
     awaitingNextStreet: false,
+    awaitingWinnerSelection: false,
+    winnerSelectionContenderIds: undefined,
+    resolvedContributedCap: undefined,
+    settledShowdownWinners: undefined,
+    remainingSidePotAmount: undefined,
     preflopRaiseCount: 0,
     preflopAggressorId: null,
     openRaiserId: null,
@@ -443,6 +461,51 @@ export function resolveShowdown(state: PokerGameState): PokerGameState {
   const levels = Array.from(
     new Set(players.filter((p) => p.totalContributed > 0).map((p) => p.totalContributed))
   ).sort((a, b) => a - b);
+
+  if (state.physicalCards) {
+    // Refund any uncalled excess contribution before asking host to select physical winner(s)
+    let prevLevel = 0;
+    let firstContestedEligibleIds: number[] = [];
+    let totalContestedPot = 0;
+
+    for (const level of levels) {
+      let sliceAmount = 0;
+      for (const p of players) {
+        if (p.totalContributed > prevLevel) {
+          sliceAmount += Math.min(p.totalContributed, level) - prevLevel;
+        }
+      }
+      const eligible = contenders.filter((p) => p.totalContributed >= level);
+      if (eligible.length === 1 && sliceAmount > 0) {
+        eligible[0].chips += sliceAmount;
+      } else if (eligible.length >= 2 && sliceAmount > 0) {
+        if (firstContestedEligibleIds.length === 0) {
+          firstContestedEligibleIds = eligible.map((p) => p.id);
+        }
+        totalContestedPot += sliceAmount;
+      }
+      prevLevel = level;
+    }
+
+    if (firstContestedEligibleIds.length === 0) {
+      return resolveFoldWin(state, players);
+    }
+
+    return {
+      ...state,
+      phase: 'SHOWDOWN',
+      players,
+      activePlayerIndex: -1,
+      awaitingNextStreet: false,
+      awaitingWinnerSelection: true,
+      winnerSelectionContenderIds: firstContestedEligibleIds,
+      resolvedContributedCap: 0,
+      settledShowdownWinners: [],
+      remainingSidePotAmount: totalContestedPot,
+      winners: [],
+      statusNote: 'Elijan al ganador de la mano en la mesa',
+    };
+  }
 
   const payouts = new Map<number, number>();
   const mainPotWinnerIds = new Set<number>();
@@ -572,6 +635,145 @@ export function resolveShowdown(state: PokerGameState): PokerGameState {
   };
 }
 
+export function resolvePhysicalShowdownWinners(
+  state: PokerGameState,
+  selectedWinnerIds: number[]
+): PokerGameState {
+  if (!state.physicalCards || state.phase !== 'SHOWDOWN' || !state.awaitingWinnerSelection) {
+    return state;
+  }
+
+  const allowedIds = new Set(state.winnerSelectionContenderIds ?? []);
+  const chosenIds = Array.from(new Set(selectedWinnerIds)).filter((id) => allowedIds.has(id));
+  if (chosenIds.length === 0) {
+    return state;
+  }
+
+  const players = state.players.map((p) => ({ ...p, bet: 0 }));
+  const contenders = players.filter((p) => !p.eliminated && !p.folded);
+  const startCap = state.resolvedContributedCap ?? 0;
+
+  const levels = Array.from(
+    new Set(players.filter((p) => p.totalContributed > startCap).map((p) => p.totalContributed))
+  ).sort((a, b) => a - b);
+
+  const accumulated = new Map<number, number>();
+  for (const prev of state.settledShowdownWinners ?? []) {
+    accumulated.set(prev.playerId, (accumulated.get(prev.playerId) ?? 0) + prev.amount);
+  }
+
+  let prevLevel = startCap;
+  let newResolvedCap = startCap;
+  let nextUnresolvedEligibleIds: number[] = [];
+  let remainingSidePot = 0;
+  let encounteredUnresolved = false;
+
+  for (const level of levels) {
+    let sliceAmount = 0;
+    for (const p of players) {
+      if (p.totalContributed > prevLevel) {
+        sliceAmount += Math.min(p.totalContributed, level) - prevLevel;
+      }
+    }
+
+    const eligible = contenders.filter((p) => p.totalContributed >= level);
+    if (eligible.length >= 2 && sliceAmount > 0) {
+      const sliceWinners = !encounteredUnresolved
+        ? eligible.filter((p) => chosenIds.includes(p.id))
+        : [];
+
+      if (sliceWinners.length > 0 && !encounteredUnresolved) {
+        const share = Math.floor(sliceAmount / sliceWinners.length);
+        let remainder = sliceAmount - share * sliceWinners.length;
+
+        const orderedWinners = [...sliceWinners].sort((a, b) => {
+          const idxA = players.findIndex((p) => p.id === a.id);
+          const idxB = players.findIndex((p) => p.id === b.id);
+          const distA = (idxA - state.dealerIndex - 1 + players.length) % players.length;
+          const distB = (idxB - state.dealerIndex - 1 + players.length) % players.length;
+          return distA - distB;
+        });
+
+        for (const w of orderedWinners) {
+          const extra = remainder > 0 ? 1 : 0;
+          if (remainder > 0) remainder -= 1;
+          accumulated.set(w.id, (accumulated.get(w.id) ?? 0) + share + extra);
+        }
+        newResolvedCap = level;
+      } else {
+        encounteredUnresolved = true;
+        if (nextUnresolvedEligibleIds.length === 0) {
+          nextUnresolvedEligibleIds = eligible.map((p) => p.id);
+        }
+        remainingSidePot += sliceAmount;
+      }
+    } else if (!encounteredUnresolved) {
+      newResolvedCap = level;
+    }
+
+    prevLevel = level;
+  }
+
+  const partialSummaries: WinnerSummary[] = Array.from(accumulated.entries())
+    .filter(([, amount]) => amount > 0)
+    .map(([playerId, amount]) => {
+      const p = players.find((pl) => pl.id === playerId);
+      return {
+        playerId,
+        playerName: p?.name ?? 'Jugador',
+        amount,
+        handName: 'Mano ganadora',
+        winningCardIds: [],
+        wonByFold: false,
+        isMainPotWinner: startCap === 0 ? chosenIds.includes(playerId) : true,
+      };
+    });
+
+  if (encounteredUnresolved && nextUnresolvedEligibleIds.length >= 2 && remainingSidePot > 0) {
+    return {
+      ...state,
+      players,
+      awaitingWinnerSelection: true,
+      winnerSelectionContenderIds: nextUnresolvedEligibleIds,
+      resolvedContributedCap: newResolvedCap,
+      settledShowdownWinners: partialSummaries,
+      remainingSidePotAmount: remainingSidePot,
+      statusNote: `Bote paralelo ($${remainingSidePot.toLocaleString('es-ES')}): elige ganador`,
+    };
+  }
+
+  // All pots resolved — credit player stacks cleanly
+  for (const summary of partialSummaries) {
+    const target = players.find((p) => p.id === summary.playerId);
+    if (target) {
+      target.chips += summary.amount;
+    }
+  }
+
+  partialSummaries.sort((a, b) => b.amount - a.amount);
+  const statusNote =
+    partialSummaries.length > 1
+      ? `Empate · ${partialSummaries.map((w) => w.playerName).join(' y ')}`
+      : partialSummaries[0]
+      ? `${partialSummaries[0].playerName} gana $${partialSummaries[0].amount.toLocaleString('es-ES')}`
+      : 'Mano finalizada';
+
+  return {
+    ...state,
+    phase: 'SHOWDOWN',
+    players,
+    activePlayerIndex: -1,
+    awaitingNextStreet: false,
+    awaitingWinnerSelection: false,
+    winnerSelectionContenderIds: undefined,
+    resolvedContributedCap: undefined,
+    settledShowdownWinners: undefined,
+    remainingSidePotAmount: undefined,
+    winners: partialSummaries,
+    statusNote,
+  };
+}
+
 export function advanceRunoutStep(state: PokerGameState): PokerGameState {
   if (state.phase !== 'RUNOUT') return state;
 
@@ -598,26 +800,33 @@ export function advanceRunoutStep(state: PokerGameState): PokerGameState {
 }
 
 function advanceStreet(state: PokerGameState, players: Player[]): PokerGameState {
+  const isPhysicalCards = Boolean(state.physicalCards);
   const deck = [...state.deck];
   const communityCards = [...state.communityCards];
   let nextPhase: GamePhase = state.phase;
 
   if (state.phase === 'PREFLOP') {
-    deck.pop();
-    for (let i = 0; i < 3; i++) {
-      const c = deck.pop();
-      if (c) communityCards.push(c);
+    if (!isPhysicalCards) {
+      deck.pop();
+      for (let i = 0; i < 3; i++) {
+        const c = deck.pop();
+        if (c) communityCards.push(c);
+      }
     }
     nextPhase = 'FLOP';
   } else if (state.phase === 'FLOP') {
-    deck.pop();
-    const c = deck.pop();
-    if (c) communityCards.push(c);
+    if (!isPhysicalCards) {
+      deck.pop();
+      const c = deck.pop();
+      if (c) communityCards.push(c);
+    }
     nextPhase = 'TURN';
   } else if (state.phase === 'TURN') {
-    deck.pop();
-    const c = deck.pop();
-    if (c) communityCards.push(c);
+    if (!isPhysicalCards) {
+      deck.pop();
+      const c = deck.pop();
+      if (c) communityCards.push(c);
+    }
     nextPhase = 'RIVER';
   } else if (state.phase === 'RIVER') {
     return resolveShowdown({ ...state, players });
@@ -632,6 +841,18 @@ function advanceStreet(state: PokerGameState, players: Player[]): PokerGameState
 
   const canActPlayers = resetPlayers.filter((p) => !p.eliminated && !p.folded && !p.allIn);
   if (canActPlayers.length <= 1) {
+    if (isPhysicalCards) {
+      return resolveShowdown({
+        ...state,
+        phase: 'SHOWDOWN',
+        players: resetPlayers,
+        deck,
+        communityCards,
+        activePlayerIndex: -1,
+        currentBet: 0,
+        minRaiseIncrement: state.bigBlind,
+      });
+    }
     return {
       ...state,
       phase: 'RUNOUT',
@@ -693,6 +914,16 @@ export function advanceStreetTransition(state: PokerGameState): PokerGameState {
       hasActed: false,
       lastAction: p.folded ? p.lastAction : p.allIn ? 'Todo' : null,
     }));
+    if (baseState.physicalCards) {
+      return resolveShowdown({
+        ...baseState,
+        phase: 'SHOWDOWN',
+        players: resetPlayers,
+        activePlayerIndex: -1,
+        currentBet: 0,
+        minRaiseIncrement: baseState.bigBlind,
+      });
+    }
     return advanceRunoutStep({
       ...baseState,
       phase: 'RUNOUT',

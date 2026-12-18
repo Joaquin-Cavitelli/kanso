@@ -22,6 +22,7 @@ import {
   advanceStreetTransition,
   applyPlayerAction,
   createMultiplayerGameState,
+  resolvePhysicalShowdownWinners,
   startNextHand,
 } from '../poker/engine';
 import type {
@@ -29,6 +30,7 @@ import type {
   Player,
   PlayerAction,
   PokerGameState,
+  RoomGameMode,
   RoomMemberView,
   RoomStateView,
   SanitizedPokerGameState,
@@ -57,6 +59,7 @@ interface FirestoreRoomDoc {
   hostUid: string;
   status: 'LOBBY' | 'PLAYING';
   startingStack: number;
+  mode?: RoomGameMode;
   memberUids: string[];
   members: FirestoreMember[];
   game?: SanitizedPokerGameState | null;
@@ -701,7 +704,8 @@ export function usePokerRoom() {
     async (
       rawName: string,
       startingStack: number,
-      rankInfo?: { title: string; kanji: string }
+      rankInfo?: { title: string; kanji: string },
+      mode: RoomGameMode = 'virtual'
     ) => {
       setErrorMsg(null);
       setConnecting(true);
@@ -722,6 +726,7 @@ export function usePokerRoom() {
       }
 
       const validStack = startingStack === 2500 ? 2500 : 1000;
+      const validMode: RoomGameMode = mode === 'physical_cards' ? 'physical_cards' : 'virtual';
       const member: FirestoreMember = {
         uid: user.uid,
         seatIndex: 0,
@@ -747,6 +752,7 @@ export function usePokerRoom() {
           hostUid: user.uid,
           status: 'LOBBY',
           startingStack: validStack,
+          mode: validMode,
           memberUids: [user.uid],
           members: [member],
           game: null,
@@ -962,7 +968,8 @@ export function usePokerRoom() {
         connected: m.connected,
         rankTitle: m.rankTitle,
         rankKanji: m.rankKanji,
-      }))
+      })),
+      { physicalCards: currRoom.mode === 'physical_cards' }
     );
 
     const startedGame = startNextHand(initial, { multiplayer: true });
@@ -1035,6 +1042,26 @@ export function usePokerRoom() {
     [commitHostGameState, clearOptimisticOverlay]
   );
 
+  const selectPhysicalWinners = useCallback(
+    async (winnerIds: number[]) => {
+      const currRoom = roomDocRef.current;
+      const currSecret = dealerSecretRef.current;
+      const uid = myUidRef.current;
+      if (!currRoom || !currRoom.game || !currSecret || !uid || currRoom.hostUid !== uid) {
+        return;
+      }
+      if (currRoom.game.phase !== 'SHOWDOWN' || !currRoom.game.awaitingWinnerSelection) {
+        return;
+      }
+
+      const fullGame = reconstructFullGame(currRoom.game, currSecret);
+      const nextGame = resolvePhysicalShowdownWinners(fullGame, winnerIds);
+      if (nextGame === fullGame) return;
+      await commitHostGameState(currRoom.code, currRoom, nextGame);
+    },
+    [commitHostGameState]
+  );
+
   const dealNextHand = useCallback(async () => {
     const currRoom = roomDocRef.current;
     const currSecret = dealerSecretRef.current;
@@ -1042,7 +1069,7 @@ export function usePokerRoom() {
     if (!currRoom || !currRoom.game || !currSecret || !uid || currRoom.hostUid !== uid) {
       return;
     }
-    if (currRoom.game.phase !== 'SHOWDOWN') return;
+    if (currRoom.game.phase !== 'SHOWDOWN' || currRoom.game.awaitingWinnerSelection) return;
 
     const fullGame = reconstructFullGame(currRoom.game, currSecret);
     const nextGame = startNextHand(fullGame, { multiplayer: true });
@@ -1072,7 +1099,8 @@ export function usePokerRoom() {
         connected: m.connected,
         rankTitle: m.rankTitle,
         rankKanji: m.rankKanji,
-      }))
+      })),
+      { physicalCards: currRoom.mode === 'physical_cards' }
     );
 
     const nextGame = startNextHand(initial, { multiplayer: true });
@@ -1329,6 +1357,7 @@ export function usePokerRoom() {
       code: roomDoc.code,
       status: roomDoc.status,
       startingStack: roomDoc.startingStack,
+      mode: roomDoc.mode ?? 'virtual',
       mySeatIndex,
       isHost: roomDoc.hostUid === myUid,
       members: membersView,
@@ -1346,6 +1375,7 @@ export function usePokerRoom() {
     joinRoom,
     startGame,
     sendAction,
+    selectPhysicalWinners,
     dealNextHand,
     restartRoom,
     leaveRoom,

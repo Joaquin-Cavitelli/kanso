@@ -143,7 +143,7 @@ service cloud.firestore {
 
     function isValidRoom(data, roomCode) {
       return data.keys().hasAll(['code', 'hostUid', 'status', 'startingStack', 'memberUids', 'members', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['code', 'hostUid', 'status', 'startingStack', 'memberUids', 'members', 'game', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'hostUid', 'status', 'startingStack', 'mode', 'memberUids', 'members', 'game', 'createdAt', 'updatedAt'])
         && data.code is string
         && data.code == roomCode
         && isValidRoomCode(data.code)
@@ -153,6 +153,7 @@ service cloud.firestore {
         && data.status in ['LOBBY', 'PLAYING']
         && data.startingStack is number
         && data.startingStack in [1000, 2500]
+        && (!('mode' in data) || (data.mode is string && data.mode in ['virtual', 'physical_cards']))
         && data.memberUids is list
         && data.memberUids.size() >= 1
         && data.memberUids.size() <= 6
@@ -296,6 +297,7 @@ service cloud.firestore {
         && isValidRoom(incoming(), roomCode)
         && incoming().code == existing().code
         && incoming().startingStack == existing().startingStack
+        && (!('mode' in existing()) ? !('mode' in incoming()) : ('mode' in incoming() && incoming().mode == existing().mode))
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (

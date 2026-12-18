@@ -183,8 +183,11 @@ export interface WinnerSummary {
 
 export type Difficulty = 'easy' | 'normal' | 'hard';
 
+export type RoomGameMode = 'virtual' | 'physical_cards';
+
 export interface PokerGameState {
   sessionId?: string;
+  physicalCards?: boolean;
   phase: GamePhase;
   handNumber: number;
   players: Player[];
@@ -203,6 +206,11 @@ export interface PokerGameState {
   statusNote: string;
   difficulty?: Difficulty;
   awaitingNextStreet?: boolean;
+  awaitingWinnerSelection?: boolean;
+  winnerSelectionContenderIds?: number[];
+  resolvedContributedCap?: number;
+  settledShowdownWinners?: WinnerSummary[];
+  remainingSidePotAmount?: number;
   preflopRaiseCount?: number;
   preflopAggressorId?: number | null;
   openRaiserId?: number | null;
@@ -235,6 +243,7 @@ export interface RoomStateView {
   code: string;
   status: 'LOBBY' | 'PLAYING';
   startingStack: number;
+  mode: RoomGameMode;
   mySeatIndex: number;
   isHost: boolean;
   members: RoomMemberView[];

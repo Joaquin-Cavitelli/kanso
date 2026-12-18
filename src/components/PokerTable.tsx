@@ -29,6 +29,7 @@ interface PokerTableProps {
   onOpenHelp: () => void;
   onExit: () => void;
   onAction: (action: PlayerAction) => void;
+  onSelectPhysicalWinners?: (winnerIds: number[]) => void;
   onDealNext: () => void;
   onResetSession: () => void;
 }
@@ -94,6 +95,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
   onOpenHelp,
   onExit,
   onAction,
+  onSelectPhysicalWinners,
   onDealNext,
   onResetSession,
 }) => {
@@ -101,6 +103,8 @@ export const PokerTable: React.FC<PokerTableProps> = ({
   const [cardInspect, setCardInspect] = useState(false);
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [inspectedPlayerId, setInspectedPlayerId] = useState<number | null>(null);
+  const [selectedWinnerIds, setSelectedWinnerIds] = useState<number[]>([]);
+  const [submittingWinners, setSubmittingWinners] = useState(false);
   const [flyingChips, setFlyingChips] = useState<TableFlyingChip[]>([]);
   const [dealingCards, setDealingCards] = useState<DealingFlyingCard[]>([]);
   const [dealState, setDealState] = useState<{
@@ -225,6 +229,39 @@ export const PokerTable: React.FC<PokerTableProps> = ({
   const activePlayer =
     game.activePlayerIndex >= 0 ? game.players[game.activePlayerIndex] : undefined;
 
+  const isPhysicalCards = Boolean(game.physicalCards);
+  const awaitingWinnerSelection = Boolean(
+    isPhysicalCards && game.phase === 'SHOWDOWN' && game.awaitingWinnerSelection
+  );
+  const contenderSelectionKey = (game.winnerSelectionContenderIds ?? []).join(',');
+
+  useEffect(() => {
+    setSelectedWinnerIds([]);
+    setSubmittingWinners(false);
+  }, [game.handNumber, awaitingWinnerSelection, contenderSelectionKey]);
+
+  const winnerSelectionContenders = useMemo(
+    () =>
+      (game.winnerSelectionContenderIds ?? [])
+        .map((id) => game.players.find((p) => p.id === id))
+        .filter((p): p is Player => Boolean(p)),
+    [game.winnerSelectionContenderIds, game.players]
+  );
+
+  const toggleWinnerSelection = useCallback((playerId: number) => {
+    zenSound.playTap(360, 0.03, 0.02);
+    setSelectedWinnerIds((prev) =>
+      prev.includes(playerId) ? prev.filter((id) => id !== playerId) : [...prev, playerId]
+    );
+  }, []);
+
+  const handleConfirmPhysicalWinners = useCallback(() => {
+    if (!onSelectPhysicalWinners || selectedWinnerIds.length === 0) return;
+    zenSound.playTap(420, 0.045, 0.03);
+    setSubmittingWinners(true);
+    onSelectPhysicalWinners(selectedWinnerIds);
+  }, [onSelectPhysicalWinners, selectedWinnerIds]);
+
   const isMyTurn =
     activePlayer?.id === me.id &&
     !game.awaitingNextStreet &&
@@ -312,7 +349,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
 
   // Animate dealing cards clockwise from table center whenever a new hand starts
   useLayoutEffect(() => {
-    if (!isTablePlaying) {
+    if (!isTablePlaying || isPhysicalCards) {
       prevDealHandRef.current = game.handNumber;
       setDealingCards([]);
       setDealState({
@@ -516,7 +553,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
         unflippedMeRounds: new Set(),
       });
     };
-  }, [game.handNumber, isTablePlaying]);
+  }, [game.handNumber, isTablePlaying, isPhysicalCards]);
 
   // Animate chips from any player's seat to the pot whenever their totalContributed rises
   useEffect(() => {
@@ -619,15 +656,16 @@ export const PokerTable: React.FC<PokerTableProps> = ({
     prevShowdownHandRef.current = game.handNumber;
 
     const wonByFold = Boolean(game.winners[0]?.wonByFold);
+    const instantReveal = wonByFold || isPhysicalCards;
     const justHadBetFly = performance.now() - lastBetFlyTimestampRef.current < 150;
-    const highlightDelayMs = wonByFold
+    const highlightDelayMs = instantReveal
       ? justHadBetFly
         ? 620
         : 220
       : justHadBetFly
       ? 1550
       : 1400;
-    const awardDelayMs = wonByFold
+    const awardDelayMs = instantReveal
       ? justHadBetFly
         ? 680
         : 280
@@ -644,14 +682,14 @@ export const PokerTable: React.FC<PokerTableProps> = ({
 
     const highlightTimer = window.setTimeout(() => {
       setHighlightedHandNumber(targetHandNumber);
-      if (!wonByFold) {
+      if (!instantReveal) {
         if (iWon) zenSound.playWin();
         else zenSound.playTap(420, 0.045, 0.03);
       }
     }, highlightDelayMs);
 
     const startTimer = window.setTimeout(() => {
-      if (wonByFold && iWon) {
+      if (instantReveal && iWon) {
         zenSound.playWin();
       }
       const rootEl = rootRef.current;
@@ -769,7 +807,10 @@ export const PokerTable: React.FC<PokerTableProps> = ({
   }, [game.handNumber]);
 
   const isShowdownReveal =
-    game.phase === 'SHOWDOWN' && game.winners.length > 0 && !game.winners[0].wonByFold;
+    !isPhysicalCards &&
+    game.phase === 'SHOWDOWN' &&
+    game.winners.length > 0 &&
+    !game.winners[0].wonByFold;
 
   const isHighlightActive =
     game.phase === 'SHOWDOWN' && highlightedHandNumber === game.handNumber;
@@ -1030,6 +1071,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                         showCards={isShowdownReveal && !opp.folded}
                         winningCardIds={winningCardIds}
                         placement="top"
+                        hideCardSlots={isPhysicalCards}
                         dealtSlots={[
                           isCardLanded(opp.id, 0),
                           isCardLanded(opp.id, 1),
@@ -1065,6 +1107,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                     showCards={isShowdownReveal && !leftOpponent.folded}
                     winningCardIds={winningCardIds}
                     placement="left"
+                    hideCardSlots={isPhysicalCards}
                     dealtSlots={[
                       isCardLanded(leftOpponent.id, 0),
                       isCardLanded(leftOpponent.id, 1),
@@ -1088,6 +1131,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                     showCards={isShowdownReveal && !rightOpponent.folded}
                     winningCardIds={winningCardIds}
                     placement="right"
+                    hideCardSlots={isPhysicalCards}
                     dealtSlots={[
                       isCardLanded(rightOpponent.id, 0),
                       isCardLanded(rightOpponent.id, 1),
@@ -1120,6 +1164,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                   showCards={isShowdownReveal && !leftOpponent.folded}
                   winningCardIds={winningCardIds}
                   placement="top"
+                  hideCardSlots={isPhysicalCards}
                   dealtSlots={[
                     isCardLanded(leftOpponent.id, 0),
                     isCardLanded(leftOpponent.id, 1),
@@ -1134,7 +1179,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
           {/* Minimalist Poker Table Surface */}
           <div
             ref={tableSurfaceRef}
-            className="w-full max-w-[380px] sm:max-w-[460px] md:max-w-[560px] flex-1 max-h-[244px] sm:max-h-[284px] md:max-h-[316px] min-h-[176px] bg-transparent flex flex-col items-center justify-center px-2 sm:px-4 py-3 gap-2.5 sm:gap-3 transition-all duration-300"
+            className="w-full max-w-[380px] sm:max-w-[460px] md:max-w-[560px] flex-1 max-h-[264px] sm:max-h-[296px] md:max-h-[324px] min-h-[176px] bg-transparent flex flex-col items-center justify-center px-2 sm:px-4 py-3 gap-2.5 sm:gap-3 transition-all duration-300"
           >
             {game.phase === 'IDLE' ? (
               <div className="flex flex-col items-center text-center gap-1.5 animate-soft-fade">
@@ -1144,6 +1189,11 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                 <p className="text-[12px] text-[#8A8A85] dark:text-[#9A9A93] tabular-nums">
                   Ciegas ${game.smallBlind} / ${game.bigBlind} · {game.players.length} jugadores
                 </p>
+                {isPhysicalCards && (
+                  <p className="text-[11px] text-[#5E7C64] dark:text-[#86A98D]">
+                    Cartas físicas · Fichas virtuales
+                  </p>
+                )}
               </div>
             ) : game.phase === 'SESSION_OVER' ? (
               <div className="flex flex-col items-center text-center gap-1.5 animate-soft-fade">
@@ -1197,64 +1247,160 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-center justify-center gap-1 sm:gap-2">
-                  {[0, 1, 2, 3, 4].map((slotIdx) => {
-                    const card = game.communityCards[slotIdx];
-                    if (slotIdx < 3 && (card || game.phase === 'PREFLOP')) {
-                      const isWinningCard = Boolean(card && winningCardIds.includes(card.id));
-                      const hasWinningHighlight =
-                        game.phase === 'SHOWDOWN' && winningCardIds.length > 0;
-                      return (
-                        <PlayingCard
-                          key={`hand-${game.handNumber}-board-${slotIdx}`}
-                          card={card}
-                          faceDown={!card}
-                          size="sm"
-                          highlighted={isWinningCard}
-                          dimmed={Boolean(card && hasWinningHighlight && !isWinningCard)}
-                          delayMs={slotIdx * 160}
-                          enterDelayMs={preflopBoardEnterBaseMs + slotIdx * 110}
-                        />
-                      );
-                    }
-                    if (!card) {
-                      return <PlayingCard key={`empty-${slotIdx}`} empty size="sm" />;
-                    }
-                    const isWinningCard = winningCardIds.includes(card.id);
-                    const hasWinningHighlight =
-                      game.phase === 'SHOWDOWN' && winningCardIds.length > 0;
-                    return (
-                      <PlayingCard
-                        key={card.id}
-                        card={card}
-                        size="sm"
-                        highlighted={isWinningCard}
-                        dimmed={hasWinningHighlight && !isWinningCard}
-                        delayMs={120}
-                      />
-                    );
-                  })}
-                </div>
+                {isPhysicalCards ? (
+                  awaitingWinnerSelection ? (
+                    <div className="w-full max-w-sm flex flex-col items-center gap-2.5 animate-soft-fade">
+                      <div className="flex flex-col items-center text-center gap-0.5">
+                        <p className="text-[13px] font-medium text-[#1A1A1A] dark:text-[#F2F2EE] tabular-nums">
+                          {game.remainingSidePotAmount && game.remainingSidePotAmount > 0
+                            ? `Bote paralelo · $${game.remainingSidePotAmount.toLocaleString('es-ES')}`
+                            : 'Showdown · ¿Quién ganó la mano?'}
+                        </p>
+                        {game.settledShowdownWinners &&
+                          game.settledShowdownWinners.length > 0 && (
+                            <p className="text-[11px] text-[#4D6953] dark:text-[#86A98D] tabular-nums">
+                              Ganador anterior:{' '}
+                              {game.settledShowdownWinners
+                                .map(
+                                  (w) =>
+                                    `${w.playerName} +$${w.amount.toLocaleString('es-ES')}`
+                                )
+                                .join(' · ')}
+                            </p>
+                          )}
+                      </div>
 
-                <div className="h-5 flex items-center justify-center">
-                  {game.phase === 'SHOWDOWN' && isHighlightActive && game.statusNote ? (
-                    <span className="text-[12px] font-medium text-[#4D6953] dark:text-[#86A98D] animate-soft-fade text-center">
-                      {game.statusNote}
-                    </span>
-                  ) : isShowdownReveal && !isHighlightActive ? (
-                    <span className="text-[11px] font-normal text-[#9B9B96] dark:text-[#888882] tracking-wide">
-                      Showdown
-                    </span>
-                  ) : game.phase === 'PREFLOP' && game.statusNote ? (
-                    <span className="text-[11px] font-medium text-[#4D6953] dark:text-[#86A98D] animate-soft-fade tracking-wide">
-                      {game.statusNote}
-                    </span>
-                  ) : PHASE_LABELS[game.phase] ? (
-                    <span className="text-[11px] font-normal text-[#9B9B96] dark:text-[#888882] tracking-wide">
-                      {PHASE_LABELS[game.phase]}
-                    </span>
-                  ) : null}
-                </div>
+                      {isHost ? (
+                        <>
+                          <div className="flex flex-wrap items-center justify-center gap-2 w-full">
+                            {winnerSelectionContenders.map((contender) => {
+                              const isSelected = selectedWinnerIds.includes(contender.id);
+                              return (
+                                <button
+                                  key={contender.id}
+                                  type="button"
+                                  disabled={submittingWinners}
+                                  onClick={() => toggleWinnerSelection(contender.id)}
+                                  className={`min-h-[44px] px-3.5 rounded-2xl text-[13px] font-medium transition-all active:scale-[0.98] ${
+                                    isSelected
+                                      ? 'bg-[#4F6D55] text-white shadow-[0_2px_10px_rgba(79,109,85,0.18)]'
+                                      : 'bg-[#F4F4F1] dark:bg-[#242723] text-[#1A1A1A] dark:text-[#F2F2EE] hover:bg-[#EAEAE5] dark:hover:bg-[#2E322D]'
+                                  }`}
+                                >
+                                  {contender.name}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <div className="flex flex-col items-center gap-1.5 w-full max-w-[240px]">
+                            <button
+                              type="button"
+                              disabled={selectedWinnerIds.length === 0 || submittingWinners}
+                              onClick={handleConfirmPhysicalWinners}
+                              className="w-full min-h-[44px] rounded-2xl bg-[#1A1A1A] dark:bg-[#F2F2EE] hover:opacity-90 disabled:bg-[#E8E8E4] dark:disabled:bg-[#2C2F2B] disabled:text-[#8A8A85] dark:disabled:text-[#6E726B] text-white dark:text-[#141513] text-[13px] font-medium transition-all active:scale-[0.98]"
+                            >
+                              {submittingWinners
+                                ? 'Repartiendo bote…'
+                                : selectedWinnerIds.length > 1
+                                ? 'Confirmar empate'
+                                : 'Confirmar ganador'}
+                            </button>
+                            <span className="text-[11px] text-[#8A8A85] dark:text-[#9A9A93]">
+                              Elige 1 o varios si hubo empate
+                            </span>
+                          </div>
+                        </>
+                      ) : (
+                        <p className="text-[12px] text-[#787873] dark:text-[#9A9A93] text-center">
+                          El anfitrión está indicando quién ganó en la mesa…
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex flex-col items-center text-center gap-1 py-2 animate-soft-fade">
+                      <span className="text-[14px] font-medium text-[#1A1A1A] dark:text-[#F2F2EE] tracking-tight">
+                        {game.phase === 'SHOWDOWN'
+                          ? 'Mano finalizada'
+                          : PHASE_LABELS[game.phase] ?? 'Mesa'}
+                      </span>
+                      <span className="text-[12px] text-[#787873] dark:text-[#9A9A93]">
+                        {game.phase === 'SHOWDOWN' && isHighlightActive && game.statusNote
+                          ? game.statusNote
+                          : game.phase === 'PREFLOP'
+                          ? game.statusNote || 'Repartan las cartas físicas en la mesa'
+                          : game.phase === 'FLOP'
+                          ? 'Descubran el flop (3 cartas) en la mesa'
+                          : game.phase === 'TURN'
+                          ? 'Descubran el turn (4ª carta) en la mesa'
+                          : game.phase === 'RIVER'
+                          ? 'Descubran el river (5ª carta) en la mesa'
+                          : 'Cartas físicas · Fichas virtuales'}
+                      </span>
+                    </div>
+                  )
+                ) : (
+                  <>
+                    <div className="flex items-center justify-center gap-1 sm:gap-2">
+                      {[0, 1, 2, 3, 4].map((slotIdx) => {
+                        const card = game.communityCards[slotIdx];
+                        if (slotIdx < 3 && (card || game.phase === 'PREFLOP')) {
+                          const isWinningCard = Boolean(card && winningCardIds.includes(card.id));
+                          const hasWinningHighlight =
+                            game.phase === 'SHOWDOWN' && winningCardIds.length > 0;
+                          return (
+                            <PlayingCard
+                              key={`hand-${game.handNumber}-board-${slotIdx}`}
+                              card={card}
+                              faceDown={!card}
+                              size="sm"
+                              highlighted={isWinningCard}
+                              dimmed={Boolean(card && hasWinningHighlight && !isWinningCard)}
+                              delayMs={slotIdx * 160}
+                              enterDelayMs={preflopBoardEnterBaseMs + slotIdx * 110}
+                            />
+                          );
+                        }
+                        if (!card) {
+                          return <PlayingCard key={`empty-${slotIdx}`} empty size="sm" />;
+                        }
+                        const isWinningCard = winningCardIds.includes(card.id);
+                        const hasWinningHighlight =
+                          game.phase === 'SHOWDOWN' && winningCardIds.length > 0;
+                        return (
+                          <PlayingCard
+                            key={card.id}
+                            card={card}
+                            size="sm"
+                            highlighted={isWinningCard}
+                            dimmed={hasWinningHighlight && !isWinningCard}
+                            delayMs={120}
+                          />
+                        );
+                      })}
+                    </div>
+
+                    <div className="h-5 flex items-center justify-center">
+                      {game.phase === 'SHOWDOWN' && isHighlightActive && game.statusNote ? (
+                        <span className="text-[12px] font-medium text-[#4D6953] dark:text-[#86A98D] animate-soft-fade text-center">
+                          {game.statusNote}
+                        </span>
+                      ) : isShowdownReveal && !isHighlightActive ? (
+                        <span className="text-[11px] font-normal text-[#9B9B96] dark:text-[#888882] tracking-wide">
+                          Showdown
+                        </span>
+                      ) : game.phase === 'PREFLOP' && game.statusNote ? (
+                        <span className="text-[11px] font-medium text-[#4D6953] dark:text-[#86A98D] animate-soft-fade tracking-wide">
+                          {game.statusNote}
+                        </span>
+                      ) : PHASE_LABELS[game.phase] ? (
+                        <span className="text-[11px] font-normal text-[#9B9B96] dark:text-[#888882] tracking-wide">
+                          {PHASE_LABELS[game.phase]}
+                        </span>
+                      ) : null}
+                    </div>
+                  </>
+                )}
               </>
             )}
           </div>
@@ -1277,6 +1423,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                   showCards={isShowdownReveal && !rightOpponent.folded}
                   winningCardIds={winningCardIds}
                   placement="top"
+                  hideCardSlots={isPhysicalCards}
                   dealtSlots={[
                     isCardLanded(rightOpponent.id, 0),
                     isCardLanded(rightOpponent.id, 1),
@@ -1497,42 +1644,80 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                     : undefined
                 }
                 title={humanProfile ? 'Ver tu ficha de atributos' : undefined}
-                className={`flex items-center justify-between gap-3 py-0.5 ${
+                className={`flex flex-col justify-center gap-1.5 py-0.5 ${
                   humanProfile
-                    ? 'cursor-pointer rounded-xl px-1.5 -mx-1.5 active:scale-[0.98] transition-transform focus-visible:outline-2 focus-visible:outline-[#4F6D55]'
+                    ? 'cursor-pointer rounded-xl px-2 -mx-2 active:scale-[0.98] transition-transform focus-visible:outline-2 focus-visible:outline-[#4F6D55]'
                     : ''
                 }`}
               >
-                <div className="flex items-center gap-2 min-w-0">
-                  {game.handNumber > 0 && dealerPlayer?.id === me.id && (
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    {game.handNumber > 0 && dealerPlayer?.id === me.id && (
+                      <span
+                        title="Botón de repartidor"
+                        className="w-4 h-4 rounded-full bg-[#1A1A1A] dark:bg-[#F2F2EE] text-[9px] font-semibold text-white dark:text-[#141513] inline-flex items-center justify-center shrink-0"
+                      >
+                        D
+                      </span>
+                    )}
                     <span
-                      title="Botón de repartidor"
-                      className="w-4 h-4 rounded-full bg-[#1A1A1A] dark:bg-[#F2F2EE] text-[9px] font-semibold text-white dark:text-[#141513] inline-flex items-center justify-center shrink-0"
+                      className={`text-[13px] font-medium truncate ${
+                        me.folded
+                          ? 'text-[#787873] dark:text-[#8E8E88]'
+                          : isMyTurn
+                          ? 'text-[#4D6953] dark:text-[#86A98D]'
+                          : 'text-[#1A1A1A] dark:text-[#F2F2EE]'
+                      }`}
                     >
-                      D
+                      {me.name}
                     </span>
-                  )}
-                  <span
-                    className={`text-[13px] font-medium truncate ${
-                      me.folded
-                        ? 'text-[#787873] dark:text-[#8E8E88]'
-                        : 'text-[#1A1A1A] dark:text-[#F2F2EE]'
-                    }`}
-                  >
-                    {me.name}
-                  </span>
-                  <span className="text-[11px] font-normal text-[#8A8A85] dark:text-[#9A9A93] shrink-0">
-                    {me.rankTitle ?? equippedTitle.title} {me.rankKanji ?? equippedTitle.kanji}
-                  </span>
-                  {me.folded && (
+                    <span className="text-[11px] font-normal text-[#8A8A85] dark:text-[#9A9A93] shrink-0">
+                      {me.rankTitle ?? equippedTitle.title} {me.rankKanji ?? equippedTitle.kanji}
+                    </span>
+                  </div>
+
+                  {isMyTurn ? (
+                    <span className="text-[11px] font-medium text-[#4D6953] dark:text-[#86A98D] shrink-0">
+                      Tu turno
+                    </span>
+                  ) : me.lastAction &&
+                    me.lastAction !== 'Ciega P.' &&
+                    me.lastAction !== 'Ciega G.' &&
+                    game.phase !== 'SHOWDOWN' &&
+                    game.phase !== 'IDLE' &&
+                    game.phase !== 'SESSION_OVER' ? (
+                    <span className="text-[11px] font-medium text-[#4D6953] dark:text-[#86A98D] shrink-0 animate-soft-fade">
+                      {me.lastAction === 'Retirarse' ? 'Retirado' : me.lastAction}
+                    </span>
+                  ) : me.folded ? (
                     <span className="text-[11px] text-[#9B9B96] dark:text-[#767670] shrink-0">
                       Retirado
                     </span>
+                  ) : me.allIn ? (
+                    <span className="text-[11px] font-medium text-[#6E6E6A] dark:text-[#9A9A93] shrink-0">
+                      All-in
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-[22px] sm:text-[24px] font-semibold tracking-tight text-[#1A1A1A] dark:text-[#F2F2EE] tabular-nums leading-none">
+                      ${me.chips.toLocaleString('es-ES')}
+                    </span>
+                    {myWinnerInfo && (
+                      <span className="text-[13px] font-semibold text-[#4D6953] dark:text-[#86A98D] tabular-nums animate-soft-fade">
+                        +${myWinnerInfo.amount.toLocaleString('es-ES')}
+                      </span>
+                    )}
+                  </div>
+
+                  {me.bet > 0 && (
+                    <div className="shrink-0">
+                      <PokerChip amount={me.bet} tone="sage" size="sm" label="$" />
+                    </div>
                   )}
                 </div>
-                <span className="text-[17px] font-semibold tracking-tight text-[#1A1A1A] dark:text-[#F2F2EE] tabular-nums">
-                  ${me.chips.toLocaleString('es-ES')}
-                </span>
               </div>
             )}
           </div>
@@ -1546,6 +1731,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
           human={me}
           isHumanTurn={isMyTurn}
           isHost={isHost}
+          awaitingWinnerSelection={awaitingWinnerSelection}
           activePlayerName={activePlayer?.name ?? ''}
           currentBet={game.currentBet}
           minRaiseIncrement={game.minRaiseIncrement}

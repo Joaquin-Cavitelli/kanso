@@ -189,6 +189,7 @@ export default function App() {
     joinRoom,
     startGame,
     sendAction,
+    selectPhysicalWinners,
     dealNextHand,
     restartRoom,
     leaveRoom,
@@ -547,6 +548,7 @@ export default function App() {
           onOpenHelp={() => setHelpOpen(true)}
           onExit={handleExitFriends}
           onAction={handleMultiplayerAction}
+          onSelectPhysicalWinners={selectPhysicalWinners}
           onDealNext={() => {
             zenSound.playTap(340, 0.05, 0.035);
             dealNextHand();
@@ -565,11 +567,16 @@ export default function App() {
         connecting={connecting}
         errorMsg={errorMsg}
         onBackHome={handleExitFriends}
-        onCreateRoom={(playerName, stack) =>
-          createRoom(playerName, stack, {
-            title: progressionSummary.equippedTitle.title,
-            kanji: progressionSummary.equippedTitle.kanji,
-          })
+        onCreateRoom={(playerName, stack, mode) =>
+          createRoom(
+            playerName,
+            stack,
+            {
+              title: progressionSummary.equippedTitle.title,
+              kanji: progressionSummary.equippedTitle.kanji,
+            },
+            mode
+          )
         }
         onJoinRoom={(code, playerName) =>
           joinRoom(code, playerName, {

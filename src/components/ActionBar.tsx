@@ -7,6 +7,7 @@ interface ActionBarProps {
   human: Player;
   isHumanTurn: boolean;
   isHost?: boolean;
+  awaitingWinnerSelection?: boolean;
   activePlayerName: string;
   currentBet: number;
   minRaiseIncrement: number;
@@ -20,6 +21,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({
   human,
   isHumanTurn,
   isHost = true,
+  awaitingWinnerSelection = false,
   activePlayerName,
   currentBet,
   minRaiseIncrement,
@@ -109,6 +111,18 @@ export const ActionBar: React.FC<ActionBarProps> = ({
   }
 
   if (phase === 'SHOWDOWN') {
+    if (awaitingWinnerSelection) {
+      return (
+        <div className="w-full max-w-md mx-auto px-4 min-h-[48px] flex items-center justify-center animate-soft-fade">
+          <span className="text-[12px] text-[#8A8A85] dark:text-[#9A9A93] text-center">
+            {isHost
+              ? 'Selecciona al ganador en la mesa para repartir el bote'
+              : 'Esperando a que el anfitrión indique al ganador…'}
+          </span>
+        </div>
+      );
+    }
+
     return (
       <div className="w-full max-w-md mx-auto px-4 animate-soft-fade">
         {isHost ? (

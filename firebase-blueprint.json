@@ -27,6 +27,11 @@
           "type": "number",
           "description": "Initial chip stack for each seated player (1000 or 2500)."
         },
+        "mode": {
+          "type": "string",
+          "enum": ["virtual", "physical_cards"],
+          "description": "Optional table mode: full virtual poker or physical cards with virtual chips."
+        },
         "memberUids": {
           "type": "array",
           "description": "Bounded list (max 6) of participant Firebase Auth UIDs."

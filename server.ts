@@ -120,6 +120,7 @@ function broadcastRoom(room: MultiplayerRoom) {
       code: room.code,
       status: room.status,
       startingStack: room.startingStack,
+      mode: 'virtual',
       mySeatIndex: member.seatIndex,
       isHost: member.token === room.hostToken,
       members: memberViews,
