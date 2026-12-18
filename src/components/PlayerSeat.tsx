@@ -209,6 +209,11 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
           >
             {player.name}
           </span>
+          {player.rankTitle && (
+            <span className="hidden sm:inline text-[10px] font-normal text-[#8A8A85] dark:text-[#8E8E88] shrink-0">
+              {player.rankTitle}
+            </span>
+          )}
           <span className="text-[#C8C8C3] dark:text-[#4A4E48] shrink-0" aria-hidden="true">
             ·
           </span>

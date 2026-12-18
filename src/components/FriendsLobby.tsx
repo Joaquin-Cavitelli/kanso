@@ -178,10 +178,15 @@ export const FriendsLobby: React.FC<FriendsLobbyProps> = ({
                       >
                         {m.initial}
                       </div>
-                      <div className="flex items-baseline gap-2">
+                      <div className="flex items-baseline gap-2 flex-wrap">
                         <span className="text-[14px] font-medium text-[#1A1A1A] dark:text-[#F2F2EE]">
                           {m.name}
                         </span>
+                        {m.rankTitle && (
+                          <span className="text-[11px] text-[#787873] dark:text-[#9A9A93]">
+                            {m.rankTitle} {m.rankKanji ?? ''}
+                          </span>
+                        )}
                         {m.seatIndex === room.mySeatIndex && (
                           <span className="text-[11px] text-[#8A8A85] dark:text-[#9A9A93]">Tú</span>
                         )}

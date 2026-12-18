@@ -22,3 +22,7 @@
 10. Non-host player attempting `get` or `write` on `/rooms/K4N9/secrets/dealer` -> `PERMISSION_DENIED`.
 11. Non-member or spoofed `uid` creating `/rooms/K4N9/actions/act1` with `uid != request.auth.uid` -> `PERMISSION_DENIED`.
 12. Client forging `createdAt` / `updatedAt` to a past timestamp instead of `request.time` -> `PERMISSION_DENIED`.
+13. Reading, listing, creating, or updating `/players/{otherUid}` by a different `request.auth.uid` -> `PERMISSION_DENIED`.
+14. Equipping a locked cosmetic or title (e.g., `equippedTitleId: 'meijin'` or `equippedChipThemeId: 'shogun'` while `xp < requiredXp`) -> `PERMISSION_DENIED`.
+15. Lowering XP or inflating XP in a single update beyond legitimate boundaries (`incoming().xp < existing().xp` or `incoming().xp - existing().xp > 5000`) -> `PERMISSION_DENIED`.
+

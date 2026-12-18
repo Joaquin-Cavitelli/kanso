@@ -1,67 +1,30 @@
 import React from 'react';
+import { useCosmetics } from '../poker/cosmeticsContext';
+import {
+  ChipDenomColors,
+  ChipThemeId,
+  getChipThemeById,
+} from '../poker/progression';
 
 export const CHIP_DENOMINATIONS = [10, 25, 50, 100, 500] as const;
 export type ChipDenomination = (typeof CHIP_DENOMINATIONS)[number];
 
-interface ChipStyle {
-  rim: string;
-  spot: string;
-  inlay: string;
-  inlayRing: string;
-  text: string;
-  edgeShadow: string;
+export type ChipStyle = ChipDenomColors;
+
+function getDenominationKey(value: number): 10 | 25 | 50 | 100 | 500 {
+  if (value >= 500) return 500;
+  if (value >= 100) return 100;
+  if (value >= 50) return 50;
+  if (value >= 25) return 25;
+  return 10;
 }
 
-// Official casino chip colors tuned to a calm, matte minimalist palette
-const CHIP_STYLES: Record<number, ChipStyle> = {
-  10: {
-    rim: '#2F5E8E', // Official Blue
-    spot: '#F6F6F2',
-    inlay: '#FAFAF7',
-    inlayRing: '#D6E0EA',
-    text: '#1E3A57',
-    edgeShadow: '#214366',
-  },
-  25: {
-    rim: '#2F6E4E', // Official Green
-    spot: '#F6F6F2',
-    inlay: '#FAFAF7',
-    inlayRing: '#D2E2D9',
-    text: '#1E4A34',
-    edgeShadow: '#1F4B35',
-  },
-  50: {
-    rim: '#B3433B', // Official Red
-    spot: '#F6F6F2',
-    inlay: '#FAFAF7',
-    inlayRing: '#EBD4D2',
-    text: '#7A2923',
-    edgeShadow: '#822D27',
-  },
-  100: {
-    rim: '#222220', // Official Black
-    spot: '#F2F2EE',
-    inlay: '#FAFAF7',
-    inlayRing: '#DCDCD7',
-    text: '#1A1A1A',
-    edgeShadow: '#111110',
-  },
-  500: {
-    rim: '#6D437A', // Official Purple
-    spot: '#F6F6F2',
-    inlay: '#FAFAF7',
-    inlayRing: '#E3D7E7',
-    text: '#4A2B54',
-    edgeShadow: '#4C2D56',
-  },
-};
-
-export function getChipStyle(value: number): ChipStyle {
-  if (value >= 500) return CHIP_STYLES[500];
-  if (value >= 100) return CHIP_STYLES[100];
-  if (value >= 50) return CHIP_STYLES[50];
-  if (value >= 25) return CHIP_STYLES[25];
-  return CHIP_STYLES[10];
+export function getChipStyle(
+  value: number,
+  themeId: ChipThemeId = 'kanso'
+): ChipStyle {
+  const theme = getChipThemeById(themeId);
+  return theme.denominations[getDenominationKey(value)];
 }
 
 export function decomposeAmountToChips(amount: number, maxVisualChips = 8): number[] {
@@ -100,6 +63,7 @@ interface ChipTokenProps {
   value: number;
   size?: 'xs' | 'sm' | 'md' | 'lg';
   showValue?: boolean;
+  themeId?: ChipThemeId;
   className?: string;
 }
 
@@ -107,9 +71,13 @@ export const ChipToken: React.FC<ChipTokenProps> = ({
   value,
   size = 'md',
   showValue = true,
+  themeId,
   className = '',
 }) => {
-  const style = getChipStyle(value);
+  const { chipThemeId } = useCosmetics();
+  const activeThemeId = themeId ?? chipThemeId;
+  const theme = getChipThemeById(activeThemeId);
+  const style = getChipStyle(value, activeThemeId);
 
   const sizePx = {
     xs: 22,
@@ -144,38 +112,108 @@ export const ChipToken: React.FC<ChipTokenProps> = ({
         {/* Outer clay rim */}
         <circle cx="20" cy="20" r="19.5" fill={style.rim} />
 
-        {/* 6 minimalist radial edge spots */}
-        <circle
-          cx="20"
-          cy="20"
-          r="16.5"
-          fill="none"
-          stroke={style.spot}
-          strokeWidth="3.2"
-          strokeDasharray="3.4 13.88"
-          strokeDashoffset="1.7"
-          strokeLinecap="butt"
-        />
+        {/* Theme-specific edge pattern while keeping clear denomination contrast */}
+        {theme.motif === 'enso' ? (
+          <>
+            <circle
+              cx="20"
+              cy="20"
+              r="16.5"
+              fill="none"
+              stroke={style.spot}
+              strokeWidth="1.6"
+              strokeDasharray="42 12"
+              strokeLinecap="round"
+              strokeOpacity="0.85"
+            />
+            <circle
+              cx="20"
+              cy="20"
+              r="14"
+              fill="none"
+              stroke={style.spot}
+              strokeWidth="0.7"
+              strokeOpacity="0.45"
+            />
+          </>
+        ) : theme.motif === 'gold' ? (
+          <>
+            <circle
+              cx="20"
+              cy="20"
+              r="16.6"
+              fill="none"
+              stroke={style.spot}
+              strokeWidth="2.8"
+              strokeDasharray="2.5 14.78"
+              strokeDashoffset="1.25"
+              strokeLinecap="butt"
+            />
+            <circle
+              cx="20"
+              cy="20"
+              r="13.5"
+              fill="none"
+              stroke={style.spot}
+              strokeWidth="0.9"
+              strokeOpacity="0.7"
+            />
+          </>
+        ) : theme.motif === 'petal' ? (
+          <>
+            <circle
+              cx="20"
+              cy="20"
+              r="16.5"
+              fill="none"
+              stroke={style.spot}
+              strokeWidth="3"
+              strokeDasharray="4.2 13.08"
+              strokeLinecap="round"
+            />
+            <circle
+              cx="20"
+              cy="20"
+              r="13.2"
+              fill="none"
+              stroke={style.spot}
+              strokeWidth="0.6"
+              strokeOpacity="0.45"
+            />
+          </>
+        ) : (
+          <>
+            <circle
+              cx="20"
+              cy="20"
+              r="16.5"
+              fill="none"
+              stroke={style.spot}
+              strokeWidth="3.2"
+              strokeDasharray="3.4 13.88"
+              strokeDashoffset="1.7"
+              strokeLinecap="butt"
+            />
+            <circle
+              cx="20"
+              cy="20"
+              r="13.2"
+              fill="none"
+              stroke={style.spot}
+              strokeWidth="0.6"
+              strokeOpacity="0.4"
+            />
+          </>
+        )}
 
-        {/* Subtle inner hairline ring */}
-        <circle
-          cx="20"
-          cy="20"
-          r="13.2"
-          fill="none"
-          stroke={style.spot}
-          strokeWidth="0.6"
-          strokeOpacity="0.4"
-        />
-
-        {/* Clean off-white center medallion */}
+        {/* Clean center medallion */}
         <circle
           cx="20"
           cy="20"
           r="11.2"
           fill={style.inlay}
           stroke={style.inlayRing}
-          strokeWidth="0.75"
+          strokeWidth={theme.motif === 'gold' ? '1.1' : '0.75'}
         />
       </svg>
 

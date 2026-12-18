@@ -171,6 +171,90 @@
         }
       },
       "required": ["uid", "roomCode", "seatIndex", "type", "createdAt"]
+    },
+    "PlayerProgress": {
+      "title": "PlayerProgress",
+      "description": "Persistent player XP, Japanese rank progression, equipped visual cosmetics, and auditable match reward history.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Owner Firebase Auth UID matching document ID."
+        },
+        "version": {
+          "type": "number",
+          "description": "Schema version (1)."
+        },
+        "xp": {
+          "type": "number",
+          "description": "Cumulative non-negative experience points."
+        },
+        "equippedTitleId": {
+          "type": "string",
+          "enum": ["deshi", "monjin", "kohai", "senpai", "renshi", "kyoshi", "hanshi", "meijin"],
+          "description": "Equipped Japanese rank title ID unlocked by player XP."
+        },
+        "equippedChipThemeId": {
+          "type": "string",
+          "enum": ["kanso", "zen", "sakura", "midori", "enso", "shogun"],
+          "description": "Equipped visual chip theme ID unlocked by player level."
+        },
+        "equippedCardBackThemeId": {
+          "type": "string",
+          "enum": ["kanso", "sakura", "seigaiha", "enso", "shogun"],
+          "description": "Equipped visual card back theme ID unlocked by player level."
+        },
+        "equippedCardFrontThemeId": {
+          "type": "string",
+          "enum": ["kanso", "sakura", "seigaiha", "enso", "shogun"],
+          "description": "Equipped visual card front theme ID unlocked by player level."
+        },
+        "claimedMatchIds": {
+          "type": "array",
+          "description": "Bounded deduplication list (max 120) of completed solo match IDs."
+        },
+        "rewardHistory": {
+          "type": "array",
+          "description": "Bounded audit log (max 50) of granted match XP reward records."
+        },
+        "stats": {
+          "type": "object",
+          "description": "Summary solo match counters (matchesCompleted, matchesWon, maxBotsDefeated, hardMatchesWon)."
+        },
+        "integrityDigest": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Deterministic integrity digest over progression state."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when player progression was initialized."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest progression update."
+        }
+      },
+      "required": [
+        "uid",
+        "version",
+        "xp",
+        "equippedTitleId",
+        "equippedChipThemeId",
+        "equippedCardBackThemeId",
+        "equippedCardFrontThemeId",
+        "claimedMatchIds",
+        "rewardHistory",
+        "stats",
+        "integrityDigest",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -189,6 +273,10 @@
     "/rooms/{roomCode}/actions/{actionId}": {
       "schema": { "$ref": "#/entities/RoomAction" },
       "description": "Player turn actions and leave signals processed by the room host."
+    },
+    "/players/{playerUid}": {
+      "schema": { "$ref": "#/entities/PlayerProgress" },
+      "description": "Private player progression, XP, unlocked cosmetic selections, and auditable reward history."
     }
   }
 }

@@ -1,12 +1,18 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CustomizeScreen } from './components/CustomizeScreen';
 import { FriendsLobby } from './components/FriendsLobby';
 import { HandRankingsModal, HelpHandContext } from './components/HandRankingsModal';
 import { HomeScreen } from './components/HomeScreen';
+import { MatchRewardModal } from './components/MatchRewardModal';
 import { PokerTable } from './components/PokerTable';
+import { ProfileScreen } from './components/ProfileScreen';
+import { RankUpNotice, RankUpToast } from './components/RankUpToast';
 import { SettingsModal } from './components/SettingsModal';
 import { SoloLobby } from './components/SoloLobby';
+import { auth } from './firebase';
 import { getSavedPlayerName, usePokerRoom } from './hooks/usePokerRoom';
 import { resolveFallbackBotProfile } from './poker/bots';
+import { CosmeticsProvider } from './poker/cosmeticsContext';
 import {
   advanceRunoutStep,
   advanceStreetTransition,
@@ -22,6 +28,17 @@ import {
   recordHumanAction,
   saveHumanAnalytics,
 } from './poker/playerAnalytics';
+import {
+  CosmeticCategory,
+  equipCosmetic,
+  getProgressionSummary,
+  grantSoloMatchReward,
+  loadProgressionState,
+  MatchRewardOutcome,
+  ProgressionState,
+  saveProgressionState,
+} from './poker/progression';
+import { pushProgressionToCloud, syncProgressionWithCloud } from './poker/progressionSync';
 import { zenSound } from './poker/sound';
 import { Difficulty, PlayerAction, PokerGameState } from './poker/types';
 
@@ -56,8 +73,12 @@ function loadSavedSoloState(): PokerGameState | null {
       parsed.players.filter((p) => !p.eliminated).length >= 2
     ) {
       const diff = parsed.difficulty ?? 'normal';
+      const fallbackSessionId =
+        parsed.sessionId ||
+        `solo-legacy-${parsed.handNumber}-${parsed.players.map((p) => p.name).join('-')}`;
       return {
         ...parsed,
+        sessionId: fallbackSessionId,
         players: parsed.players.map((p) =>
           p.isHuman
             ? p
@@ -78,7 +99,7 @@ function getInitialUrlRoomCode(): string {
   return code ? code.trim().toUpperCase().slice(0, 6) : '';
 }
 
-type AppScreen = 'HOME' | 'SOLO_LOBBY' | 'SOLO' | 'FRIENDS';
+type AppScreen = 'HOME' | 'PROFILE' | 'CUSTOMIZE' | 'SOLO_LOBBY' | 'SOLO' | 'FRIENDS';
 
 export default function App() {
   const initialUrlCode = getInitialUrlRoomCode();
@@ -99,8 +120,33 @@ export default function App() {
   const [humanMetrics, setHumanMetrics] = useState<HumanPlayMetrics>(() =>
     loadHumanAnalytics()
   );
-  const [soloSessionTag] = useState(() => `solo-${Date.now()}`);
+  const [progression, setProgression] = useState<ProgressionState>(() =>
+    loadProgressionState()
+  );
+  const [rewardOutcome, setRewardOutcome] = useState<MatchRewardOutcome | null>(null);
+  const [rankUpNotice, setRankUpNotice] = useState<RankUpNotice | null>(null);
+  const processedRewardIdsRef = useRef<Set<string>>(new Set());
+
   const humanProfile = buildHumanProfile(humanMetrics);
+  const progressionSummary = useMemo(
+    () => getProgressionSummary(progression),
+    [progression]
+  );
+
+  const cosmeticsValue = useMemo(
+    () => ({
+      chipThemeId: progression.equippedChipThemeId,
+      cardBackThemeId: progression.equippedCardBackThemeId,
+      cardFrontThemeId: progression.equippedCardFrontThemeId,
+      equippedTitle: progressionSummary.equippedTitle,
+    }),
+    [
+      progression.equippedChipThemeId,
+      progression.equippedCardBackThemeId,
+      progression.equippedCardFrontThemeId,
+      progressionSummary.equippedTitle,
+    ]
+  );
 
   useEffect(() => {
     zenSound.setMuted(muted);
@@ -119,6 +165,19 @@ export default function App() {
       // Ignore storage errors
     }
   }, [darkMode]);
+
+  // Background cloud sync whenever Firebase Auth already has an active user
+  useEffect(() => {
+    const unsubscribe = auth.onAuthStateChanged((user) => {
+      if (!user) return;
+      void syncProgressionWithCloud(loadProgressionState()).then((merged) => {
+        if (merged) {
+          setProgression(merged);
+        }
+      });
+    });
+    return () => unsubscribe();
+  }, []);
 
   const {
     room,
@@ -153,7 +212,7 @@ export default function App() {
     }
   }, [initialUrlCode, tryAutoReconnect]);
 
-  // Persist exact solo game state so resuming shows the exact hand and state
+  // Persist exact solo game state & grant XP once upon legitimate SESSION_OVER
   useEffect(() => {
     if (screen !== 'SOLO') return;
     try {
@@ -166,6 +225,31 @@ export default function App() {
       }
     } catch {
       // Ignore storage errors
+    }
+
+    if (soloGame.phase === 'SESSION_OVER') {
+      const matchId = soloGame.sessionId ?? '';
+      if (!matchId || processedRewardIdsRef.current.has(matchId)) {
+        return;
+      }
+      processedRewardIdsRef.current.add(matchId);
+
+      setProgression((prev) => {
+        const outcome = grantSoloMatchReward(prev, soloGame, matchId);
+        if (!outcome.granted) {
+          return prev;
+        }
+        const saved = saveProgressionState(outcome.nextState);
+        void pushProgressionToCloud(saved);
+        setRewardOutcome(outcome);
+        if (outcome.didRankUp) {
+          setRankUpNotice({
+            rank: outcome.nextSummary.currentRank,
+            newlyUnlocked: outcome.newlyUnlocked,
+          });
+        }
+        return saved;
+      });
     }
   }, [screen, soloGame]);
 
@@ -267,8 +351,23 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [screen, soloGame.phase, soloGame.communityCards.length]);
 
+  const handleEquipCosmetic = useCallback(
+    (category: CosmeticCategory, itemId: string) => {
+      setProgression((prev) => {
+        const result = equipCosmetic(prev, category, itemId);
+        if (!result.ok) return prev;
+        zenSound.playTap(360, 0.04, 0.025);
+        const saved = saveProgressionState(result.state);
+        void pushProgressionToCloud(saved);
+        return saved;
+      });
+    },
+    []
+  );
+
   const handleStartNewSolo = useCallback((opponentCount: number, difficulty: Difficulty) => {
     zenSound.playTap(340, 0.05, 0.035);
+    setRewardOutcome(null);
     const fresh = startNextHand(createInitialGameState(opponentCount, difficulty));
     setSoloGame(fresh);
     setSavedSolo(fresh);
@@ -285,6 +384,7 @@ export default function App() {
     if (latest) {
       setSoloGame(latest);
     }
+    setRewardOutcome(null);
     zenSound.playTap(320, 0.04, 0.03);
     setScreen('SOLO');
   }, []);
@@ -301,9 +401,10 @@ export default function App() {
       else zenSound.playTap(290, 0.035, 0.03);
 
       const human = soloGame.players[0];
+      const sessionTag = soloGame.sessionId ?? 'solo';
       if (human && soloGame.players[soloGame.activePlayerIndex]?.id === human.id) {
         setHumanMetrics((prev) => {
-          const updated = recordHumanAction(prev, soloGame, human, action, soloSessionTag);
+          const updated = recordHumanAction(prev, soloGame, human, action, sessionTag);
           saveHumanAnalytics(updated);
           return updated;
         });
@@ -311,10 +412,11 @@ export default function App() {
 
       setSoloGame((prev) => applyPlayerAction(prev, 0, action));
     },
-    [soloGame, soloSessionTag]
+    [soloGame]
   );
 
   const handleSoloReset = useCallback(() => {
+    setRewardOutcome(null);
     try {
       localStorage.removeItem(SOLO_STORAGE_KEY);
     } catch {
@@ -373,9 +475,33 @@ export default function App() {
     if (screen === 'HOME') {
       return (
         <HomeScreen
+          equippedTitle={progressionSummary.equippedTitle}
+          xp={progressionSummary.xp}
+          onOpenProfile={() => setScreen('PROFILE')}
           onSelectSolo={() => setScreen('SOLO_LOBBY')}
           onSelectFriends={() => setScreen('FRIENDS')}
           onOpenSettings={() => setSettingsOpen(true)}
+        />
+      );
+    }
+
+    if (screen === 'PROFILE') {
+      return (
+        <ProfileScreen
+          progression={progression}
+          humanProfile={humanProfile}
+          onOpenCustomize={() => setScreen('CUSTOMIZE')}
+          onBackHome={() => setScreen('HOME')}
+        />
+      );
+    }
+
+    if (screen === 'CUSTOMIZE') {
+      return (
+        <CustomizeScreen
+          progression={progression}
+          onEquipCosmetic={handleEquipCosmetic}
+          onBackProfile={() => setScreen('PROFILE')}
         />
       );
     }
@@ -399,6 +525,7 @@ export default function App() {
           mySeatIndex={0}
           isHost
           humanProfile={humanProfile}
+          progression={progression}
           onOpenHelp={() => setHelpOpen(true)}
           onExit={() => setScreen('HOME')}
           onAction={handleSoloAction}
@@ -416,6 +543,7 @@ export default function App() {
           isHost={room.isHost}
           roomCode={room.code}
           humanProfile={humanProfile}
+          progression={progression}
           onOpenHelp={() => setHelpOpen(true)}
           onExit={handleExitFriends}
           onAction={handleMultiplayerAction}
@@ -437,8 +565,18 @@ export default function App() {
         connecting={connecting}
         errorMsg={errorMsg}
         onBackHome={handleExitFriends}
-        onCreateRoom={createRoom}
-        onJoinRoom={joinRoom}
+        onCreateRoom={(playerName, stack) =>
+          createRoom(playerName, stack, {
+            title: progressionSummary.equippedTitle.title,
+            kanji: progressionSummary.equippedTitle.kanji,
+          })
+        }
+        onJoinRoom={(code, playerName) =>
+          joinRoom(code, playerName, {
+            title: progressionSummary.equippedTitle.title,
+            kanji: progressionSummary.equippedTitle.kanji,
+          })
+        }
         onStartGame={startGame}
         onLeaveRoom={leaveRoom}
         onClearError={clearError}
@@ -493,7 +631,7 @@ export default function App() {
       : { smallBlind: 10, bigBlind: 20 };
 
   return (
-    <>
+    <CosmeticsProvider value={cosmeticsValue}>
       {renderContent()}
       <HandRankingsModal
         open={helpOpen}
@@ -514,10 +652,21 @@ export default function App() {
         muted={muted}
         darkMode={darkMode}
         humanProfile={humanProfile}
+        progression={progression}
+        onEquipCosmetic={handleEquipCosmetic}
         onToggleMute={toggleMute}
         onToggleDarkMode={toggleDarkMode}
         onClose={() => setSettingsOpen(false)}
       />
-    </>
+      <MatchRewardModal
+        outcome={rewardOutcome}
+        onClose={() => setRewardOutcome(null)}
+        onNewMatch={handleSoloReset}
+      />
+      <RankUpToast
+        notice={rankUpNotice}
+        onDismiss={() => setRankUpNotice(null)}
+      />
+    </CosmeticsProvider>
   );
 }

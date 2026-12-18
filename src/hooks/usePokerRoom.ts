@@ -48,6 +48,8 @@ interface FirestoreMember {
   connected: boolean;
   isHost: boolean;
   chips: number;
+  rankTitle?: string;
+  rankKanji?: string;
 }
 
 interface FirestoreRoomDoc {
@@ -696,7 +698,11 @@ export function usePokerRoom() {
   }, [isHost, roomStatus, gamePhase, communityCount, currentRoomCode, commitHostGameState]);
 
   const createRoom = useCallback(
-    async (rawName: string, startingStack: number) => {
+    async (
+      rawName: string,
+      startingStack: number,
+      rankInfo?: { title: string; kanji: string }
+    ) => {
       setErrorMsg(null);
       setConnecting(true);
       const cleanName = sanitizeName(rawName);
@@ -724,6 +730,7 @@ export function usePokerRoom() {
         connected: true,
         isHost: true,
         chips: validStack,
+        ...(rankInfo ? { rankTitle: rankInfo.title, rankKanji: rankInfo.kanji } : {}),
       };
 
       const avoidCodes = getRecentCodes();
@@ -783,7 +790,11 @@ export function usePokerRoom() {
   );
 
   const joinRoom = useCallback(
-    async (rawCode: string, rawName: string) => {
+    async (
+      rawCode: string,
+      rawName: string,
+      rankInfo?: { title: string; kanji: string }
+    ) => {
       setErrorMsg(null);
       setConnecting(true);
       const code = rawCode.trim().toUpperCase();
@@ -838,6 +849,9 @@ export function usePokerRoom() {
                 connected: true,
                 name: data.status === 'LOBBY' ? cleanName : m.name,
                 initial: data.status === 'LOBBY' ? getInitial(cleanName) : m.initial,
+                ...(rankInfo && data.status === 'LOBBY'
+                  ? { rankTitle: rankInfo.title, rankKanji: rankInfo.kanji }
+                  : {}),
               }
             : m
         );
@@ -887,6 +901,7 @@ export function usePokerRoom() {
         connected: true,
         isHost: false,
         chips: data.startingStack,
+        ...(rankInfo ? { rankTitle: rankInfo.title, rankKanji: rankInfo.kanji } : {}),
       };
 
       const nextMemberUids = [...data.memberUids, user.uid];
@@ -945,6 +960,8 @@ export function usePokerRoom() {
         initial: m.initial,
         chips: m.chips,
         connected: m.connected,
+        rankTitle: m.rankTitle,
+        rankKanji: m.rankKanji,
       }))
     );
 
@@ -1053,6 +1070,8 @@ export function usePokerRoom() {
         initial: m.initial,
         chips: currRoom.startingStack,
         connected: m.connected,
+        rankTitle: m.rankTitle,
+        rankKanji: m.rankKanji,
       }))
     );
 
@@ -1286,6 +1305,8 @@ export function usePokerRoom() {
         chips: baseGame
           ? baseGame.players.find((p) => p.id === m.seatIndex)?.chips ?? m.chips
           : m.chips,
+        rankTitle: m.rankTitle,
+        rankKanji: m.rankKanji,
       }));
 
     let mergedGame: SanitizedPokerGameState | null = baseGame;

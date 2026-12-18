@@ -1,4 +1,6 @@
 import React from 'react';
+import { useCosmetics } from '../poker/cosmeticsContext';
+import { ChipThemeId } from '../poker/progression';
 import { getChipStyle } from './ChipToken';
 
 interface PokerChipProps {
@@ -6,14 +8,17 @@ interface PokerChipProps {
   tone?: 'sage' | 'charcoal';
   size?: 'sm' | 'md';
   label?: string;
+  themeId?: ChipThemeId;
 }
 
 export const PokerChip: React.FC<PokerChipProps> = ({
   amount,
   size = 'sm',
   label,
+  themeId,
 }) => {
-  const style = getChipStyle(amount);
+  const { chipThemeId } = useCosmetics();
+  const style = getChipStyle(amount, themeId ?? chipThemeId);
   const circleSize = size === 'sm' ? 'w-4 h-4' : 'w-[18px] h-[18px]';
   const textClass =
     size === 'sm'

@@ -8,12 +8,14 @@ import {
   groupChipsByDenomination,
 } from './ChipToken';
 import { PlayerSeat } from './PlayerSeat';
-import { PlayingCard } from './PlayingCard';
+import { CardBackArtwork, PlayingCard } from './PlayingCard';
 import { PokerChip } from './PokerChip';
 import { QrCodeSvg } from './QrCodeSvg';
 import { resolveFallbackBotProfile } from '../poker/bots';
+import { useCosmetics } from '../poker/cosmeticsContext';
 import { getContextualHandLabel } from '../poker/evaluator';
 import { HumanProfileSummary } from '../poker/playerAnalytics';
+import { CardBackThemeId, ProgressionState } from '../poker/progression';
 import { zenSound } from '../poker/sound';
 import { Player, PlayerAction, SanitizedPokerGameState } from '../poker/types';
 
@@ -23,6 +25,7 @@ interface PokerTableProps {
   isHost: boolean;
   roomCode?: string;
   humanProfile?: HumanProfileSummary;
+  progression?: ProgressionState;
   onOpenHelp: () => void;
   onExit: () => void;
   onAction: (action: PlayerAction) => void;
@@ -66,23 +69,18 @@ const PHASE_LABELS: Record<string, string> = {
   RIVER: 'River',
 };
 
-const FlyingCardBack: React.FC<{ size: 'xs' | 'lg' }> = ({ size }) => (
+const FlyingCardBack: React.FC<{ size: 'xs' | 'lg'; themeId: CardBackThemeId }> = ({
+  size,
+  themeId,
+}) => (
   <div
-    className={`${
+    className={`relative ${
       size === 'lg'
         ? 'w-[68px] h-[96px] sm:w-[76px] sm:h-[108px] rounded-[11px]'
         : 'w-8 h-11 rounded-[6px]'
-    } bg-[#2A2B28] ring-1 ring-inset ring-white/12 shadow-[0_2px_8px_rgba(0,0,0,0.12)] flex items-center justify-center select-none`}
+    } shadow-[0_2px_8px_rgba(0,0,0,0.12)] select-none`}
   >
-    <svg
-      viewBox="0 0 32 32"
-      className={size === 'xs' ? 'w-4 h-4' : 'w-6 h-6'}
-      fill="none"
-      aria-hidden="true"
-    >
-      <circle cx="16" cy="16" r="8.5" stroke="#FFFFFF" strokeOpacity="0.22" strokeWidth="1" />
-      <circle cx="16" cy="16" r="2" fill="#7A9B80" fillOpacity="0.85" />
-    </svg>
+    <CardBackArtwork themeId={themeId} size={size} />
   </div>
 );
 
@@ -92,12 +90,14 @@ export const PokerTable: React.FC<PokerTableProps> = ({
   isHost,
   roomCode,
   humanProfile,
+  progression,
   onOpenHelp,
   onExit,
   onAction,
   onDealNext,
   onResetSession,
 }) => {
+  const { cardBackThemeId, equippedTitle } = useCosmetics();
   const [cardInspect, setCardInspect] = useState(false);
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [inspectedPlayerId, setInspectedPlayerId] = useState<number | null>(null);
@@ -913,7 +913,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
               transition: `transform 420ms cubic-bezier(0.22, 1, 0.36, 1) ${dc.delayMs}ms`,
             }}
           >
-            <FlyingCardBack size={dc.size} />
+            <FlyingCardBack size={dc.size} themeId={cardBackThemeId} />
           </div>
         ))}
       </div>
@@ -1429,6 +1429,9 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                       >
                         {me.name}
                       </span>
+                      <span className="text-[11px] font-normal text-[#8A8A85] dark:text-[#9A9A93] truncate shrink-0">
+                        {me.rankTitle ?? equippedTitle.title} {me.rankKanji ?? equippedTitle.kanji}
+                      </span>
                     </div>
 
                     {isMyTurn ? (
@@ -1518,6 +1521,9 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                   >
                     {me.name}
                   </span>
+                  <span className="text-[11px] font-normal text-[#8A8A85] dark:text-[#9A9A93] shrink-0">
+                    {me.rankTitle ?? equippedTitle.title} {me.rankKanji ?? equippedTitle.kanji}
+                  </span>
                   {me.folded && (
                     <span className="text-[11px] text-[#9B9B96] dark:text-[#767670] shrink-0">
                       Retirado
@@ -1597,6 +1603,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
         player={inspectedPlayer}
         profile={inspectedProfile}
         humanProfile={inspectedPlayer?.isHuman ? humanProfile ?? null : null}
+        progression={progression}
         onClose={() => setInspectedPlayerId(null)}
       />
     </div>

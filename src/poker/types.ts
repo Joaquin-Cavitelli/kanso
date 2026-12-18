@@ -157,6 +157,8 @@ export interface Player {
   eliminated: boolean;
   hasActed: boolean;
   lastAction: LastActionType;
+  rankTitle?: string;
+  rankKanji?: string;
 }
 
 export type GamePhase =
@@ -182,6 +184,7 @@ export interface WinnerSummary {
 export type Difficulty = 'easy' | 'normal' | 'hard';
 
 export interface PokerGameState {
+  sessionId?: string;
   phase: GamePhase;
   handNumber: number;
   players: Player[];
@@ -222,6 +225,8 @@ export interface RoomMemberView {
   connected: boolean;
   isHost: boolean;
   chips: number;
+  rankTitle?: string;
+  rankKanji?: string;
 }
 
 export type SanitizedPokerGameState = Omit<PokerGameState, 'deck'>;

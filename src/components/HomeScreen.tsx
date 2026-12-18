@@ -1,20 +1,52 @@
 import React from 'react';
 import { Settings } from 'lucide-react';
+import { RankDefinition } from '../poker/progression';
 
 interface HomeScreenProps {
+  equippedTitle: RankDefinition;
+  xp: number;
+  onOpenProfile: () => void;
   onSelectSolo: () => void;
   onSelectFriends: () => void;
   onOpenSettings: () => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
+  equippedTitle,
+  xp,
+  onOpenProfile,
   onSelectSolo,
   onSelectFriends,
   onOpenSettings,
 }) => {
   return (
     <div className="min-h-[100dvh] w-full bg-white dark:bg-[#141513] text-[#1A1A1A] dark:text-[#F2F2EE] flex flex-col justify-between px-6 sm:px-10 py-6 transition-colors duration-200">
-      <header className="w-full max-w-5xl mx-auto flex items-center justify-end h-11">
+      <header className="w-full max-w-5xl mx-auto flex items-start justify-between gap-4 min-h-11">
+        <button
+          type="button"
+          onClick={onOpenProfile}
+          className="inline-flex flex-col items-start text-left min-h-[44px] px-3 py-1.5 -ml-3 rounded-xl text-[#1A1A1A] dark:text-[#F2F2EE] hover:bg-[#F4F4F1] dark:hover:bg-[#222521] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#4F6D55]"
+          aria-label={`Ver perfil: ${equippedTitle.title} ${equippedTitle.kanji}, ${equippedTitle.meaning}, ${xp.toLocaleString('es-ES')} puntos de experiencia`}
+        >
+          <span className="inline-flex items-center gap-2 text-[13.5px] leading-snug">
+            <span className="font-semibold tracking-tight">
+              {equippedTitle.title}{' '}
+              <span className="font-normal text-[#4F6D55] dark:text-[#86A98D]">
+                {equippedTitle.kanji}
+              </span>
+            </span>
+            <span className="text-[#B8B8B2] dark:text-[#555852]" aria-hidden="true">
+              ·
+            </span>
+            <span className="text-[13px] font-medium text-[#4F6D55] dark:text-[#86A98D] tabular-nums">
+              {xp.toLocaleString('es-ES')} XP
+            </span>
+          </span>
+          <span className="text-[11.5px] leading-snug text-[#787873] dark:text-[#9A9A93] mt-0.5">
+            {equippedTitle.meaning}
+          </span>
+        </button>
+
         <button
           type="button"
           onClick={onOpenSettings}
@@ -22,7 +54,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           aria-label="Configuración"
         >
           <Settings className="w-[18px] h-[18px]" strokeWidth={1.65} />
-          
         </button>
       </header>
 

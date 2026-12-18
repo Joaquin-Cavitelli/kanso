@@ -28,6 +28,119 @@ service cloud.firestore {
       return code is string && code.size() >= 4 && code.size() <= 8 && code.matches('^[A-Z0-9]{4,8}$');
     }
 
+    function hasRequiredXpForTitle(titleId, xp) {
+      return (titleId == 'deshi' && xp >= 0)
+        || (titleId == 'monjin' && xp >= 500)
+        || (titleId == 'kohai' && xp >= 1500)
+        || (titleId == 'senpai' && xp >= 3000)
+        || (titleId == 'renshi' && xp >= 5000)
+        || (titleId == 'kyoshi' && xp >= 8000)
+        || (titleId == 'hanshi' && xp >= 12000)
+        || (titleId == 'meijin' && xp >= 18000);
+    }
+
+    function hasRequiredXpForChip(chipId, xp) {
+      return (chipId == 'kanso' && xp >= 0)
+        || (chipId == 'zen' && xp >= 500)
+        || (chipId == 'sakura' && xp >= 1500)
+        || (chipId == 'midori' && xp >= 3000)
+        || (chipId == 'enso' && xp >= 5000)
+        || (chipId == 'shogun' && xp >= 8000);
+    }
+
+    function hasRequiredXpForCardBack(backId, xp) {
+      return (backId == 'kanso' && xp >= 0)
+        || (backId == 'sakura' && xp >= 1500)
+        || (backId == 'seigaiha' && xp >= 3000)
+        || (backId == 'enso' && xp >= 12000)
+        || (backId == 'shogun' && xp >= 18000);
+    }
+
+    function hasRequiredXpForCardFront(frontId, xp) {
+      return (frontId == 'kanso' && xp >= 0)
+        || (frontId == 'sakura' && xp >= 500)
+        || (frontId == 'seigaiha' && xp >= 5000)
+        || (frontId == 'enso' && xp >= 8000)
+        || (frontId == 'shogun' && xp >= 12000);
+    }
+
+    function isValidPlayerProgress(data, playerUid) {
+      return data.keys().hasAll([
+          'uid',
+          'version',
+          'xp',
+          'equippedTitleId',
+          'equippedChipThemeId',
+          'equippedCardBackThemeId',
+          'equippedCardFrontThemeId',
+          'claimedMatchIds',
+          'rewardHistory',
+          'stats',
+          'integrityDigest',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'version',
+          'xp',
+          'equippedTitleId',
+          'equippedChipThemeId',
+          'equippedCardBackThemeId',
+          'equippedCardFrontThemeId',
+          'claimedMatchIds',
+          'rewardHistory',
+          'stats',
+          'integrityDigest',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == playerUid
+        && data.uid == request.auth.uid
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.version == 1
+        && data.xp is number
+        && data.xp >= 0
+        && data.xp <= 10000000
+        && data.equippedTitleId is string
+        && data.equippedTitleId.size() <= 32
+        && hasRequiredXpForTitle(data.equippedTitleId, data.xp)
+        && data.equippedChipThemeId is string
+        && data.equippedChipThemeId.size() <= 32
+        && hasRequiredXpForChip(data.equippedChipThemeId, data.xp)
+        && data.equippedCardBackThemeId is string
+        && data.equippedCardBackThemeId.size() <= 32
+        && hasRequiredXpForCardBack(data.equippedCardBackThemeId, data.xp)
+        && data.equippedCardFrontThemeId is string
+        && data.equippedCardFrontThemeId.size() <= 32
+        && hasRequiredXpForCardFront(data.equippedCardFrontThemeId, data.xp)
+        && data.claimedMatchIds is list
+        && data.claimedMatchIds.size() <= 120
+        && (data.claimedMatchIds.size() == 0 || (data.claimedMatchIds[0] is string && data.claimedMatchIds[0].size() <= 128))
+        && data.rewardHistory is list
+        && data.rewardHistory.size() <= 50
+        && (data.rewardHistory.size() == 0 || data.rewardHistory[0] is map)
+        && data.stats is map
+        && data.stats.keys().hasAll(['matchesCompleted', 'matchesWon', 'maxBotsDefeated', 'hardMatchesWon'])
+        && data.stats.keys().hasOnly(['matchesCompleted', 'matchesWon', 'maxBotsDefeated', 'hardMatchesWon'])
+        && data.stats.matchesCompleted is number
+        && data.stats.matchesCompleted >= 0
+        && data.stats.matchesWon is number
+        && data.stats.matchesWon >= 0
+        && data.stats.maxBotsDefeated is number
+        && data.stats.maxBotsDefeated >= 0
+        && data.stats.maxBotsDefeated <= 5
+        && data.stats.hardMatchesWon is number
+        && data.stats.hardMatchesWon >= 0
+        && data.integrityDigest is string
+        && data.integrityDigest.size() >= 1
+        && data.integrityDigest.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidRoom(data, roomCode) {
       return data.keys().hasAll(['code', 'hostUid', 'status', 'startingStack', 'memberUids', 'members', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['code', 'hostUid', 'status', 'startingStack', 'memberUids', 'members', 'game', 'createdAt', 'updatedAt'])
@@ -122,7 +235,48 @@ service cloud.firestore {
         && request.auth.uid in roomDoc(roomCode).data.memberUids;
     }
 
-    // 3. Rooms Collection
+    // 3. Player Progression Collection
+    match /players/{playerUid} {
+      allow get: if isSignedIn()
+        && isValidId(playerUid)
+        && request.auth.uid == playerUid;
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidId(playerUid)
+        && request.auth.uid == playerUid
+        && isValidPlayerProgress(incoming(), playerUid)
+        && incoming().xp <= 10000
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(playerUid)
+        && request.auth.uid == playerUid
+        && isValidPlayerProgress(incoming(), playerUid)
+        && existing().uid == request.auth.uid
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().xp >= existing().xp
+        && incoming().xp <= existing().xp + 5000
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'xp',
+          'equippedTitleId',
+          'equippedChipThemeId',
+          'equippedCardBackThemeId',
+          'equippedCardFrontThemeId',
+          'claimedMatchIds',
+          'rewardHistory',
+          'stats',
+          'integrityDigest',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // 4. Rooms Collection
     match /rooms/{roomCode} {
       allow get: if isSignedIn() && isValidRoomCode(roomCode);
       allow list: if false;
@@ -187,7 +341,7 @@ service cloud.firestore {
         && isValidRoomCode(roomCode)
         && existing().hostUid == request.auth.uid;
 
-      // 4. Private Hole Cards per Player
+      // 5. Private Hole Cards per Player
       match /hands/{playerUid} {
         allow get: if isSignedIn()
           && isValidRoomCode(roomCode)
@@ -208,7 +362,7 @@ service cloud.firestore {
           && isRoomHostById(roomCode);
       }
 
-      // 5. Host-Only Dealer Secrets
+      // 6. Host-Only Dealer Secrets
       match /secrets/{secretId} {
         allow get: if isSignedIn()
           && isValidRoomCode(roomCode)
@@ -232,7 +386,7 @@ service cloud.firestore {
           && isRoomHostById(roomCode);
       }
 
-      // 6. Member Action Queue
+      // 7. Member Action Queue
       match /actions/{actionId} {
         allow get: if isSignedIn()
           && isValidRoomCode(roomCode)

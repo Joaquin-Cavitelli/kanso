@@ -160,6 +160,7 @@ export function createInitialGameState(
 ): PokerGameState {
   const players = createInitialPlayers(opponentCount, difficulty);
   return {
+    sessionId: `solo-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     phase: 'IDLE',
     handNumber: 0,
     players,
@@ -182,7 +183,15 @@ export function createInitialGameState(
 }
 
 export function createMultiplayerGameState(
-  participants: Array<{ seatIndex: number; name: string; initial: string; chips: number; connected: boolean }>
+  participants: Array<{
+    seatIndex: number;
+    name: string;
+    initial: string;
+    chips: number;
+    connected: boolean;
+    rankTitle?: string;
+    rankKanji?: string;
+  }>
 ): PokerGameState {
   const players: Player[] = participants.map((p) => ({
     id: p.seatIndex,
@@ -199,6 +208,8 @@ export function createMultiplayerGameState(
     eliminated: p.chips <= 0,
     hasActed: false,
     lastAction: null,
+    rankTitle: p.rankTitle,
+    rankKanji: p.rankKanji,
   }));
 
   return {
