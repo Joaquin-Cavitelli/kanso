@@ -1,4 +1,4 @@
-import { decideBotActionWithProfile, selectRandomBots } from './bots.ts';
+import { BotDecisionOptions, decideBotActionWithProfile, selectRandomBots } from './bots.ts';
 import { evaluateBestHand } from './evaluator.ts';
 import {
   Card,
@@ -46,7 +46,7 @@ export function getBlindsForHand(handNumber: number): {
   return { ...BLIND_LEVELS[level], level };
 }
 
-export function createShuffledDeck(): Card[] {
+export function createShuffledDeck(rng: () => number = Math.random): Card[] {
   const deck: Card[] = [];
   for (const suit of SUITS) {
     for (const rank of RANKS) {
@@ -54,7 +54,7 @@ export function createShuffledDeck(): Card[] {
     }
   }
   for (let i = deck.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(rng() * (i + 1));
     [deck[i], deck[j]] = [deck[j], deck[i]];
   }
   return deck;
@@ -62,10 +62,10 @@ export function createShuffledDeck(): Card[] {
 
 export function createInitialPlayers(
   opponentCount = 3,
-  difficulty: Difficulty = 'normal'
+  _difficulty: Difficulty = 'normal'
 ): Player[] {
   const count = Math.max(1, Math.min(5, opponentCount));
-  const selectedBots = selectRandomBots(count, difficulty);
+  const selectedBots = selectRandomBots(count);
 
   const bots: Player[] = selectedBots.map((bot, idx) => ({
     id: idx + 1,
@@ -73,13 +73,34 @@ export function createInitialPlayers(
     initial: bot.initial,
     isHuman: false,
     style:
-      bot.attributes.agresividad >= 4
+      bot.personality.agresividad >= 4
         ? 'intuitive'
-        : bot.attributes.riesgo >= 4
+        : bot.personality.riesgo >= 4
         ? 'calm'
         : 'balanced',
     botProfile: bot,
-    stats: { hands: 0, aggressiveActions: 0, calls: 0, folds: 0 },
+    stats: {
+      hands: 0,
+      aggressiveActions: 0,
+      calls: 0,
+      folds: 0,
+      checks: 0,
+      vpipOpportunities: 0,
+      vpipHands: 0,
+      pfrOpportunities: 0,
+      pfrHands: 0,
+      threeBetOpportunities: 0,
+      threeBets: 0,
+      foldToThreeBetOpportunities: 0,
+      foldToThreeBets: 0,
+      cbetOpportunities: 0,
+      cbets: 0,
+      foldToCbetOpportunities: 0,
+      foldToCbets: 0,
+      showdownsReached: 0,
+      bluffAttempts: 0,
+      bluffShowdowns: 0,
+    },
     chips: INITIAL_STACK,
     holeCards: [],
     bet: 0,
@@ -97,7 +118,28 @@ export function createInitialPlayers(
       name: 'Tú',
       initial: 'T',
       isHuman: true,
-      stats: { hands: 0, aggressiveActions: 0, calls: 0, folds: 0 },
+      stats: {
+        hands: 0,
+        aggressiveActions: 0,
+        calls: 0,
+        folds: 0,
+        checks: 0,
+        vpipOpportunities: 0,
+        vpipHands: 0,
+        pfrOpportunities: 0,
+        pfrHands: 0,
+        threeBetOpportunities: 0,
+        threeBets: 0,
+        foldToThreeBetOpportunities: 0,
+        foldToThreeBets: 0,
+        cbetOpportunities: 0,
+        cbets: 0,
+        foldToCbetOpportunities: 0,
+        foldToCbets: 0,
+        showdownsReached: 0,
+        bluffAttempts: 0,
+        bluffShowdowns: 0,
+      },
       chips: INITIAL_STACK,
       holeCards: [],
       bet: 0,
@@ -207,6 +249,7 @@ function postBlind(player: Player, amount: number, label: 'Ciega P.' | 'Ciega G.
 
 export interface StartHandOptions {
   multiplayer?: boolean;
+  rng?: () => number;
 }
 
 export function startNextHand(
@@ -226,6 +269,7 @@ export function startNextHand(
       eliminated: isElim,
       hasActed: false,
       lastAction: null,
+      handFlags: {},
       stats: isElim ? prevStats : { ...prevStats, hands: prevStats.hands + 1 },
     };
   });
@@ -256,7 +300,7 @@ export function startNextHand(
     };
   }
 
-  const deck = createShuffledDeck();
+  const deck = createShuffledDeck(options.rng);
   const nextDealer =
     prevState.handNumber === 0
       ? players.findIndex((p) => !p.eliminated)
@@ -315,6 +359,11 @@ export function startNextHand(
       bigBlind,
       winners: [],
       statusNote: 'Todos all-in',
+      preflopRaiseCount: 0,
+      preflopAggressorId: null,
+      openRaiserId: null,
+      flopBetCount: 0,
+      cbetActive: false,
     };
   }
 
@@ -337,6 +386,11 @@ export function startNextHand(
     winners: [],
     statusNote: blindsIncreased ? `Suben las ciegas: $${smallBlind} / $${bigBlind}` : '',
     awaitingNextStreet: false,
+    preflopRaiseCount: 0,
+    preflopAggressorId: null,
+    openRaiserId: null,
+    flopBetCount: 0,
+    cbetActive: false,
   };
 }
 
@@ -384,7 +438,17 @@ export function resolveShowdown(state: PokerGameState): PokerGameState {
   const evaluations = new Map<number, ReturnType<typeof evaluateBestHand>>();
 
   for (const player of contenders) {
-    evaluations.set(player.id, evaluateBestHand([...player.holeCards, ...state.communityCards]));
+    const evalRes = evaluateBestHand([...player.holeCards, ...state.communityCards]);
+    evaluations.set(player.id, evalRes);
+    const prevStats = player.stats ?? { hands: 0, aggressiveActions: 0, calls: 0, folds: 0 };
+    const isBluffReveal = Boolean(
+      player.handFlags?.aggressiveOnLaterStreets && (evalRes?.category ?? 0) === 0
+    );
+    player.stats = {
+      ...prevStats,
+      showdownsReached: (prevStats.showdownsReached ?? 0) + 1,
+      bluffShowdowns: (prevStats.bluffShowdowns ?? 0) + (isBluffReveal ? 1 : 0),
+    };
   }
 
   let topContenderScore = -1;
@@ -585,6 +649,8 @@ function advanceStreet(state: PokerGameState, players: Player[]): PokerGameState
     currentBet: 0,
     minRaiseIncrement: state.bigBlind,
     awaitingNextStreet: false,
+    flopBetCount: nextPhase === 'FLOP' ? 0 : state.flopBetCount,
+    cbetActive: false,
   };
 }
 
@@ -649,18 +715,28 @@ export function applyPlayerAction(
   const players = state.players.map((p) => ({
     ...p,
     stats: p.stats ? { ...p.stats } : { hands: 0, aggressiveActions: 0, calls: 0, folds: 0 },
+    handFlags: p.handFlags ? { ...p.handFlags } : {},
   }));
   const actor = players[state.activePlayerIndex];
+  const stats = actor.stats!;
+  const flags = actor.handFlags!;
 
   let pot = state.pot;
   let currentBet = state.currentBet;
   let minRaiseIncrement = state.minRaiseIncrement;
 
+  const prevCurrentBet = currentBet;
+  const toCallBefore = Math.max(0, prevCurrentBet - actor.bet);
+  let didRaise = false;
+  let didCall = false;
+  let didFold = false;
+
   if (action.type === 'fold') {
     actor.folded = true;
     actor.hasActed = true;
     actor.lastAction = 'Retirarse';
-    actor.stats!.folds += 1;
+    stats.folds += 1;
+    didFold = true;
   } else if (action.type === 'check') {
     if (currentBet > actor.bet) {
       const needed = Math.min(actor.chips, currentBet - actor.bet);
@@ -670,9 +746,11 @@ export function applyPlayerAction(
       pot += needed;
       if (actor.chips === 0) actor.allIn = true;
       actor.lastAction = actor.allIn ? 'Todo' : 'Igualar';
-      actor.stats!.calls += 1;
+      stats.calls += 1;
+      didCall = true;
     } else {
       actor.lastAction = 'Pasar';
+      stats.checks = (stats.checks ?? 0) + 1;
     }
     actor.hasActed = true;
   } else if (action.type === 'call') {
@@ -684,7 +762,12 @@ export function applyPlayerAction(
     if (actor.chips === 0) actor.allIn = true;
     actor.hasActed = true;
     actor.lastAction = actor.allIn ? 'Todo' : needed === 0 ? 'Pasar' : 'Igualar';
-    if (needed > 0) actor.stats!.calls += 1;
+    if (needed > 0) {
+      stats.calls += 1;
+      didCall = true;
+    } else {
+      stats.checks = (stats.checks ?? 0) + 1;
+    }
   } else if (action.type === 'raise') {
     const maxPossibleBet = actor.bet + actor.chips;
     const minIncrement = currentBet === 0 ? state.bigBlind : state.smallBlind;
@@ -692,7 +775,6 @@ export function applyPlayerAction(
     const targetBet = Math.max(minLegalTarget, Math.min(maxPossibleBet, action.amount));
     const added = Math.max(0, targetBet - actor.bet);
 
-    const prevCurrentBet = currentBet;
     actor.chips -= added;
     actor.bet += added;
     actor.totalContributed += added;
@@ -715,12 +797,84 @@ export function applyPlayerAction(
         : prevCurrentBet === 0
         ? 'Apostar'
         : 'Subir';
-      actor.stats!.aggressiveActions += 1;
+      stats.aggressiveActions += 1;
+      didRaise = true;
     } else {
       actor.lastAction = actor.allIn ? 'Todo' : 'Igualar';
-      actor.stats!.calls += 1;
+      stats.calls += 1;
+      didCall = true;
     }
     actor.hasActed = true;
+  }
+
+  // Track real opportunities & actions cleanly per street
+  let preflopRaiseCount = state.preflopRaiseCount ?? 0;
+  let preflopAggressorId = state.preflopAggressorId ?? null;
+  let openRaiserId = state.openRaiserId ?? null;
+  let flopBetCount = state.flopBetCount ?? 0;
+  let cbetActive = state.cbetActive ?? false;
+
+  if (state.phase === 'PREFLOP') {
+    if (!flags.vpipOpp && (toCallBefore > 0 || didRaise)) {
+      flags.vpipOpp = true;
+      stats.vpipOpportunities = (stats.vpipOpportunities ?? 0) + 1;
+    }
+    if (flags.vpipOpp && !flags.vpipDone && (didCall || didRaise)) {
+      flags.vpipDone = true;
+      stats.vpipHands = (stats.vpipHands ?? 0) + 1;
+    }
+
+    if (!flags.pfrOpp) {
+      flags.pfrOpp = true;
+      stats.pfrOpportunities = (stats.pfrOpportunities ?? 0) + 1;
+    }
+    if (!flags.pfrDone && didRaise) {
+      flags.pfrDone = true;
+      stats.pfrHands = (stats.pfrHands ?? 0) + 1;
+    }
+
+    if (preflopRaiseCount === 1 && actor.id !== openRaiserId && !flags.threeBetOpp) {
+      flags.threeBetOpp = true;
+      stats.threeBetOpportunities = (stats.threeBetOpportunities ?? 0) + 1;
+      if (didRaise) {
+        stats.threeBets = (stats.threeBets ?? 0) + 1;
+      }
+    }
+
+    if (preflopRaiseCount >= 2 && actor.id === openRaiserId && toCallBefore > 0 && !flags.foldToThreeBetOpp) {
+      flags.foldToThreeBetOpp = true;
+      stats.foldToThreeBetOpportunities = (stats.foldToThreeBetOpportunities ?? 0) + 1;
+      if (didFold) {
+        stats.foldToThreeBets = (stats.foldToThreeBets ?? 0) + 1;
+      }
+    }
+
+    if (didRaise) {
+      preflopRaiseCount += 1;
+      if (preflopRaiseCount === 1) {
+        openRaiserId = actor.id;
+      }
+      preflopAggressorId = actor.id;
+    }
+  } else if (state.phase === 'FLOP') {
+    if (flopBetCount === 0 && actor.id === preflopAggressorId && toCallBefore === 0) {
+      stats.cbetOpportunities = (stats.cbetOpportunities ?? 0) + 1;
+      if (didRaise) {
+        stats.cbets = (stats.cbets ?? 0) + 1;
+        cbetActive = true;
+      }
+    } else if (cbetActive && actor.id !== preflopAggressorId && toCallBefore > 0 && !flags.foldToCbetOpp) {
+      flags.foldToCbetOpp = true;
+      stats.foldToCbetOpportunities = (stats.foldToCbetOpportunities ?? 0) + 1;
+      if (didFold) {
+        stats.foldToCbets = (stats.foldToCbets ?? 0) + 1;
+      }
+    }
+    if (didRaise) {
+      flopBetCount += 1;
+    }
+  } else if ((state.phase === 'TURN' || state.phase === 'RIVER') && didRaise) {
+    flags.aggressiveOnLaterStreets = true;
   }
 
   const nextState: PokerGameState = {
@@ -729,6 +883,11 @@ export function applyPlayerAction(
     pot,
     currentBet,
     minRaiseIncrement,
+    preflopRaiseCount,
+    preflopAggressorId,
+    openRaiserId,
+    flopBetCount,
+    cbetActive,
   };
 
   const remaining = players.filter((p) => !p.eliminated && !p.folded);
@@ -772,6 +931,10 @@ export function applyPlayerAction(
   };
 }
 
-export function decideBotAction(state: PokerGameState, bot: Player): PlayerAction {
-  return decideBotActionWithProfile(state, bot);
+export function decideBotAction(
+  state: PokerGameState,
+  bot: Player,
+  options?: BotDecisionOptions
+): PlayerAction {
+  return decideBotActionWithProfile(state, bot, options);
 }

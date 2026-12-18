@@ -28,25 +28,55 @@ export const ActionBar: React.FC<ActionBarProps> = ({
   onResetSession,
 }) => {
   const [raiseOpen, setRaiseOpen] = useState(false);
+  const [submittedAction, setSubmittedAction] = useState<{
+    turnSignature: string;
+    label: string;
+  } | null>(null);
+  const [pendingDeal, setPendingDeal] = useState(false);
 
   const toCall = Math.max(0, currentBet - human.bet);
   const canCheck = toCall === 0;
   const canRaise = human.chips > toCall;
+  const turnSignature = `${phase}|${currentBet}|${human.bet}|${human.chips}|${isHumanTurn}`;
 
   useEffect(() => {
     if (!isHumanTurn) {
       setRaiseOpen(false);
+      setSubmittedAction(null);
     }
   }, [isHumanTurn, phase]);
+
+  useEffect(() => {
+    if (!submittedAction) return;
+    const timer = window.setTimeout(() => {
+      setSubmittedAction(null);
+    }, 10000);
+    return () => window.clearTimeout(timer);
+  }, [submittedAction]);
+
+  useEffect(() => {
+    setPendingDeal(false);
+  }, [phase, human.holeCards.length]);
+
+  const submitTurnAction = (action: PlayerAction, label: string) => {
+    setRaiseOpen(false);
+    setSubmittedAction({ turnSignature, label });
+    onAction(action);
+  };
 
   if (phase === 'IDLE') {
     return (
       <div className="w-full max-w-md mx-auto px-4">
         <button
-          onClick={onDealNext}
-          className="w-full min-h-[48px] rounded-2xl bg-[#4F6D55] hover:bg-[#435D48] text-white text-[14px] font-medium tracking-wide shadow-[0_2px_10px_rgba(79,109,85,0.16)] transition-all duration-150 active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F6D55]"
+          type="button"
+          disabled={pendingDeal}
+          onClick={() => {
+            setPendingDeal(true);
+            onDealNext();
+          }}
+          className="w-full min-h-[48px] rounded-2xl bg-[#4F6D55] hover:bg-[#435D48] disabled:opacity-60 text-white text-[14px] font-medium tracking-wide shadow-[0_2px_10px_rgba(79,109,85,0.16)] transition-all duration-150 active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F6D55]"
         >
-          Repartir mano
+          {pendingDeal ? 'Repartiendo…' : 'Repartir mano'}
         </button>
       </div>
     );
@@ -57,10 +87,15 @@ export const ActionBar: React.FC<ActionBarProps> = ({
       <div className="w-full max-w-md mx-auto px-4">
         {isHost ? (
           <button
-            onClick={onResetSession}
-            className="w-full min-h-[48px] rounded-2xl bg-[#4F6D55] hover:bg-[#435D48] text-white text-[14px] font-medium tracking-wide shadow-[0_2px_10px_rgba(79,109,85,0.16)] transition-all duration-150 active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F6D55]"
+            type="button"
+            disabled={pendingDeal}
+            onClick={() => {
+              setPendingDeal(true);
+              onResetSession();
+            }}
+            className="w-full min-h-[48px] rounded-2xl bg-[#4F6D55] hover:bg-[#435D48] disabled:opacity-60 text-white text-[14px] font-medium tracking-wide shadow-[0_2px_10px_rgba(79,109,85,0.16)] transition-all duration-150 active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F6D55]"
           >
-            Nueva partida
+            {pendingDeal ? 'Preparando mesa…' : 'Nueva partida'}
           </button>
         ) : (
           <div className="min-h-[48px] flex items-center justify-center">
@@ -78,10 +113,15 @@ export const ActionBar: React.FC<ActionBarProps> = ({
       <div className="w-full max-w-md mx-auto px-4 animate-soft-fade">
         {isHost ? (
           <button
-            onClick={onDealNext}
-            className="w-full min-h-[48px] rounded-2xl bg-[#4F6D55] hover:bg-[#435D48] text-white text-[14px] font-medium tracking-wide shadow-[0_2px_10px_rgba(79,109,85,0.16)] transition-all duration-150 active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F6D55]"
+            type="button"
+            disabled={pendingDeal}
+            onClick={() => {
+              setPendingDeal(true);
+              onDealNext();
+            }}
+            className="w-full min-h-[48px] rounded-2xl bg-[#4F6D55] hover:bg-[#435D48] disabled:opacity-60 text-white text-[14px] font-medium tracking-wide shadow-[0_2px_10px_rgba(79,109,85,0.16)] transition-all duration-150 active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F6D55]"
           >
-            Siguiente mano
+            {pendingDeal ? 'Repartiendo…' : 'Siguiente mano'}
           </button>
         ) : (
           <div className="min-h-[48px] flex items-center justify-center">
@@ -94,11 +134,16 @@ export const ActionBar: React.FC<ActionBarProps> = ({
     );
   }
 
-  if (!isHumanTurn) {
+  const alreadySubmittedThisTurn =
+    submittedAction !== null && submittedAction.turnSignature === turnSignature;
+
+  if (!isHumanTurn || alreadySubmittedThisTurn) {
     return (
       <div className="w-full max-w-md mx-auto px-4 min-h-[48px] flex items-center justify-center">
         <span className="text-[12px] font-normal text-[#8A8A85] dark:text-[#9A9A93] tracking-wide">
-          {phase === 'RUNOUT'
+          {alreadySubmittedThisTurn
+            ? submittedAction.label
+            : phase === 'RUNOUT'
             ? 'Descubriendo cartas…'
             : human.folded
             ? 'Mano retirada'
@@ -117,7 +162,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({
       <div className="w-full max-w-md mx-auto px-4 grid grid-cols-3 gap-2.5 animate-soft-fade">
         <button
           type="button"
-          onClick={() => onAction({ type: 'fold' })}
+          onClick={() => submitTurnAction({ type: 'fold' }, 'Retirado')}
           className="min-h-[48px] rounded-2xl bg-[#F6F6F3] dark:bg-[#222521] hover:bg-[#ECECE7] dark:hover:bg-[#2C302B] text-[#6E6E6A] dark:text-[#A8A8A2] hover:text-[#1A1A1A] dark:hover:text-[#F2F2EE] text-[13px] font-medium transition-all duration-150 active:scale-[0.98] whitespace-nowrap"
         >
           Retirarse
@@ -126,7 +171,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({
         {canCheck ? (
           <button
             type="button"
-            onClick={() => onAction({ type: 'check' })}
+            onClick={() => submitTurnAction({ type: 'check' }, 'Pasaste')}
             className="min-h-[48px] rounded-2xl bg-[#EAEAE5] dark:bg-[#2B2E29] hover:bg-[#E0E0DA] dark:hover:bg-[#353933] text-[#1A1A1A] dark:text-[#F2F2EE] text-[13px] font-medium transition-all duration-150 active:scale-[0.98] whitespace-nowrap"
           >
             Pasar
@@ -134,7 +179,12 @@ export const ActionBar: React.FC<ActionBarProps> = ({
         ) : (
           <button
             type="button"
-            onClick={() => onAction({ type: 'call' })}
+            onClick={() =>
+              submitTurnAction(
+                { type: 'call' },
+                toCall >= human.chips ? 'All-in' : 'Igualaste'
+              )
+            }
             className="min-h-[48px] rounded-2xl bg-[#EAEAE5] dark:bg-[#2B2E29] hover:bg-[#E0E0DA] dark:hover:bg-[#353933] text-[#1A1A1A] dark:text-[#F2F2EE] text-[13px] font-medium tabular-nums transition-all duration-150 active:scale-[0.98] whitespace-nowrap px-2"
           >
             {toCall >= human.chips
@@ -165,8 +215,10 @@ export const ActionBar: React.FC<ActionBarProps> = ({
         minRaiseIncrement={minRaiseIncrement}
         onClose={() => setRaiseOpen(false)}
         onConfirm={(targetTotalBet) => {
-          setRaiseOpen(false);
-          onAction({ type: 'raise', amount: targetTotalBet });
+          submitTurnAction(
+            { type: 'raise', amount: targetTotalBet },
+            currentBet === 0 ? 'Apostaste' : 'Subiste'
+          );
         }}
       />
     </>

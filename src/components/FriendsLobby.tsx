@@ -399,6 +399,32 @@ export const FriendsLobby: React.FC<FriendsLobbyProps> = ({
           onClearError();
         }}
       />
+
+      {connecting && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center px-5 bg-[#1A1A1A]/35 dark:bg-black/60 backdrop-blur-[2px] animate-soft-fade"
+          role="dialog"
+          aria-modal="true"
+          aria-label={tab === 'create' ? 'Creando mesa' : 'Entrando a la mesa'}
+        >
+          <div className="w-full max-w-xs rounded-3xl bg-white dark:bg-[#1E201D] p-7 flex flex-col items-center text-center gap-4 shadow-[0_16px_48px_rgba(0,0,0,0.14)]">
+            <div
+              className="w-9 h-9 rounded-full border-[2.5px] border-[#E4E8E4] dark:border-[#2C312C] border-t-[#4F6D55] dark:border-t-[#86A98D] animate-spin"
+              aria-hidden="true"
+            />
+            <div className="flex flex-col gap-1">
+              <h2 className="text-[16px] font-semibold tracking-tight text-[#1A1A1A] dark:text-[#F2F2EE]">
+                {tab === 'create' ? 'Creando mesa' : 'Entrando a la mesa'}
+              </h2>
+              <p className="text-[12px] text-[#787873] dark:text-[#9A9A93]">
+                {tab === 'create'
+                  ? 'Preparando tu sala privada…'
+                  : 'Conectando con los jugadores…'}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

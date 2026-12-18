@@ -59,7 +59,7 @@ function loadSavedSoloState(): PokerGameState | null {
       return {
         ...parsed,
         players: parsed.players.map((p) =>
-          p.isHuman || p.botProfile
+          p.isHuman
             ? p
             : { ...p, botProfile: resolveFallbackBotProfile(p, diff) }
         ),
@@ -125,6 +125,7 @@ export default function App() {
     connecting,
     errorMsg,
     clearError,
+    prewarmAuth,
     createRoom,
     joinRoom,
     startGame,
@@ -134,6 +135,13 @@ export default function App() {
     leaveRoom,
     tryAutoReconnect,
   } = usePokerRoom();
+
+  // Pre-warm anonymous Firebase Auth as soon as the user opens Mesa con amigos
+  useEffect(() => {
+    if (screen === 'FRIENDS') {
+      prewarmAuth();
+    }
+  }, [screen, prewarmAuth]);
 
   // Auto-reconnect to active multiplayer room on refresh if not coming via a different ?sala= link
   useEffect(() => {

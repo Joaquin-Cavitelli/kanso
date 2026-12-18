@@ -13,6 +13,7 @@ import {
   updateDoc,
   where,
   writeBatch,
+  type QuerySnapshot,
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db, ensureAnonymousAuth, handleFirestoreError, OperationType } from '../firebase';
@@ -35,6 +36,7 @@ import type {
 
 const NAME_KEY = 'kanso_player_name_v1';
 const ACTIVE_ROOM_KEY = 'kanso_active_room_v1';
+const RECENT_CODES_KEY = 'kanso_recent_codes_v1';
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const MAX_PLAYERS = 6;
 
@@ -81,6 +83,11 @@ interface FirestoreActionDoc {
   amount?: number;
 }
 
+interface OptimisticOverlay {
+  turnToken: string;
+  game: SanitizedPokerGameState;
+}
+
 export function getSavedPlayerName(): string {
   try {
     return localStorage.getItem(NAME_KEY) ?? '';
@@ -98,12 +105,36 @@ function getInitial(name: string): string {
   return name.charAt(0).toUpperCase() || 'J';
 }
 
-function generateCandidateCode(): string {
-  let code = '';
-  for (let i = 0; i < 4; i++) {
-    code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+function generateCandidateCode(avoid: Set<string>): string {
+  for (let i = 0; i < 20; i++) {
+    let code = '';
+    for (let j = 0; j < 4; j++) {
+      code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+    }
+    if (!avoid.has(code)) return code;
   }
-  return code;
+  return Math.random().toString(36).slice(2, 6).toUpperCase();
+}
+
+function getRecentCodes(): Set<string> {
+  try {
+    const raw = sessionStorage.getItem(RECENT_CODES_KEY);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? new Set(arr.map(String)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function rememberCreatedCode(code: string): void {
+  try {
+    const set = getRecentCodes();
+    set.add(code);
+    sessionStorage.setItem(RECENT_CODES_KEY, JSON.stringify(Array.from(set).slice(-12)));
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 function stripUndefined<T>(value: T): T {
@@ -163,6 +194,12 @@ function reconstructFullGame(
   };
 }
 
+function getTurnToken(game: SanitizedPokerGameState): string {
+  return `${game.handNumber}:${game.phase}:${game.pot}:${game.currentBet}:${game.activePlayerIndex}:${Boolean(
+    game.awaitingNextStreet
+  )}`;
+}
+
 function getAuthErrorMessage(err: unknown): string | null {
   const code =
     err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code) : '';
@@ -175,10 +212,17 @@ function getAuthErrorMessage(err: unknown): string | null {
   return null;
 }
 
+function isPermissionDeniedError(err: unknown): boolean {
+  const code =
+    err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code) : '';
+  return code === 'permission-denied' || code.includes('permission-denied');
+}
+
 export function usePokerRoom() {
   const [roomDoc, setRoomDoc] = useState<FirestoreRoomDoc | null>(null);
   const [myHand, setMyHand] = useState<FirestoreHandDoc | null>(null);
   const [dealerSecret, setDealerSecret] = useState<FirestoreDealerSecret | null>(null);
+  const [optimisticOverlay, setOptimisticOverlay] = useState<OptimisticOverlay | null>(null);
   const [myUid, setMyUid] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -192,16 +236,32 @@ export function usePokerRoom() {
   const processedActionsRef = useRef<Set<string>>(new Set());
   const actionSeqRef = useRef(0);
   const committingRef = useRef(false);
+  const hostWritesInFlightRef = useRef(0);
+  const pendingActionsSnapRef = useRef<QuerySnapshot | null>(null);
+  const optimisticTimerRef = useRef<number | null>(null);
 
   roomDocRef.current = roomDoc;
   dealerSecretRef.current = dealerSecret;
   myUidRef.current = myUid;
+
+  const clearOptimisticOverlay = useCallback(() => {
+    if (optimisticTimerRef.current !== null) {
+      window.clearTimeout(optimisticTimerRef.current);
+      optimisticTimerRef.current = null;
+    }
+    setOptimisticOverlay(null);
+  }, []);
+
+  const prewarmAuth = useCallback(() => {
+    void ensureAnonymousAuth().catch(() => undefined);
+  }, []);
 
   const cleanupHostListeners = useCallback(() => {
     for (const unsub of hostUnsubsRef.current) {
       unsub();
     }
     hostUnsubsRef.current = [];
+    pendingActionsSnapRef.current = null;
   }, []);
 
   const cleanupAllListeners = useCallback(() => {
@@ -211,7 +271,8 @@ export function usePokerRoom() {
     unsubsRef.current = [];
     cleanupHostListeners();
     processedActionsRef.current.clear();
-  }, [cleanupHostListeners]);
+    clearOptimisticOverlay();
+  }, [cleanupHostListeners, clearOptimisticOverlay]);
 
   useEffect(() => {
     return () => {
@@ -226,6 +287,7 @@ export function usePokerRoom() {
       nextGame: PokerGameState,
       options: {
         syncHands?: boolean;
+        forceSecretSync?: boolean;
         membersOverride?: FirestoreMember[];
         memberUidsOverride?: string[];
         deleteActionIds?: string[];
@@ -242,6 +304,51 @@ export function usePokerRoom() {
       const cleanFullPlayers = stripUndefined(nextGame.players);
       const cleanDeck = stripUndefined(nextGame.deck);
 
+      const prevRoom = roomDocRef.current;
+      const prevSecret = dealerSecretRef.current;
+
+      // Actualización optimista inmediata para que el anfitrión no perciba latencia
+      const optimisticRoom: FirestoreRoomDoc = {
+        ...currentRoom,
+        status: 'PLAYING',
+        members: updatedMembers,
+        memberUids,
+        game: publicGame,
+      };
+      const optimisticSecret: FirestoreDealerSecret = {
+        hostUid: currentRoom.hostUid,
+        roomCode: code,
+        handNumber: nextGame.handNumber,
+        deck: cleanDeck,
+        fullPlayers: cleanFullPlayers,
+      };
+
+      const deckOrHandChanged =
+        Boolean(options.syncHands) ||
+        Boolean(options.forceSecretSync) ||
+        !prevSecret ||
+        prevSecret.handNumber !== nextGame.handNumber ||
+        prevSecret.deck.length !== cleanDeck.length;
+
+      roomDocRef.current = optimisticRoom;
+      setRoomDoc(optimisticRoom);
+      dealerSecretRef.current = optimisticSecret;
+      setDealerSecret(optimisticSecret);
+
+      if (options.syncHands) {
+        const hostUid = currentRoom.hostUid;
+        const hostMember = updatedMembers.find((m) => m.uid === hostUid);
+        const hostPlayer = hostMember
+          ? nextGame.players.find((p) => p.id === hostMember.seatIndex)
+          : undefined;
+        setMyHand({
+          uid: hostUid,
+          roomCode: code,
+          handNumber: nextGame.handNumber,
+          holeCards: stripUndefined(hostPlayer?.holeCards ?? []),
+        });
+      }
+
       const batch = writeBatch(db);
       const roomRef = doc(db, 'rooms', code);
       batch.update(roomRef, {
@@ -252,15 +359,17 @@ export function usePokerRoom() {
         updatedAt: serverTimestamp(),
       });
 
-      const secretRef = doc(db, 'rooms', code, 'secrets', 'dealer');
-      batch.set(secretRef, {
-        hostUid: currentRoom.hostUid,
-        roomCode: code,
-        handNumber: nextGame.handNumber,
-        deck: cleanDeck,
-        fullPlayers: cleanFullPlayers,
-        updatedAt: serverTimestamp(),
-      });
+      if (deckOrHandChanged) {
+        const secretRef = doc(db, 'rooms', code, 'secrets', 'dealer');
+        batch.set(secretRef, {
+          hostUid: currentRoom.hostUid,
+          roomCode: code,
+          handNumber: nextGame.handNumber,
+          deck: cleanDeck,
+          fullPlayers: cleanFullPlayers,
+          updatedAt: serverTimestamp(),
+        });
+      }
 
       if (options.syncHands) {
         for (const member of updatedMembers) {
@@ -282,11 +391,22 @@ export function usePokerRoom() {
         }
       }
 
+      hostWritesInFlightRef.current += 1;
       try {
         await batch.commit();
       } catch (err) {
+        if (prevRoom) {
+          roomDocRef.current = prevRoom;
+          setRoomDoc(prevRoom);
+        }
+        if (prevSecret) {
+          dealerSecretRef.current = prevSecret;
+          setDealerSecret(prevSecret);
+        }
         setErrorMsg('No se pudo sincronizar el estado de la mesa.');
         handleFirestoreError(err, OperationType.WRITE, `rooms/${code}`);
+      } finally {
+        hostWritesInFlightRef.current = Math.max(0, hostWritesInFlightRef.current - 1);
       }
     },
     []
@@ -309,6 +429,10 @@ export function usePokerRoom() {
         doc(db, 'rooms', code),
         (snapshot) => {
           if (!snapshot.exists()) {
+            // Si hay un optimismo inicial recién escrito, evitar cerrar mientras se confirma
+            if (roomDocRef.current?.code === code && snapshot.metadata.fromCache) {
+              return;
+            }
             activeCodeRef.current = null;
             try {
               sessionStorage.removeItem(ACTIVE_ROOM_KEY);
@@ -322,6 +446,7 @@ export function usePokerRoom() {
             setConnecting(false);
             return;
           }
+
           const data = snapshot.data() as FirestoreRoomDoc;
           if (!data.memberUids.includes(uid)) {
             activeCodeRef.current = null;
@@ -337,9 +462,35 @@ export function usePokerRoom() {
             setConnecting(false);
             return;
           }
+
+          // Si el host tiene escrituras optimistas locales en vuelo durante partida,
+          // no revertir el estado visual con snapshots intermedios atrasados
+          if (
+            data.hostUid === uid &&
+            data.status === 'PLAYING' &&
+            hostWritesInFlightRef.current > 0 &&
+            !snapshot.metadata.hasPendingWrites
+          ) {
+            return;
+          }
+
           setConnecting(false);
           setErrorMsg(null);
           setRoomDoc(data);
+
+          // Limpiar overlay optimista del invitado cuando llega un nuevo turno confirmado
+          setOptimisticOverlay((prev) => {
+            if (!prev || !data.game) return null;
+            const serverToken = getTurnToken(data.game);
+            if (serverToken !== prev.turnToken) {
+              if (optimisticTimerRef.current !== null) {
+                window.clearTimeout(optimisticTimerRef.current);
+                optimisticTimerRef.current = null;
+              }
+              return null;
+            }
+            return prev;
+          });
         },
         (err) => {
           setConnecting(false);
@@ -384,6 +535,9 @@ export function usePokerRoom() {
       doc(db, 'rooms', currentRoomCode, 'secrets', 'dealer'),
       (snapshot) => {
         if (snapshot.exists()) {
+          if (hostWritesInFlightRef.current > 0 && !snapshot.metadata.hasPendingWrites) {
+            return;
+          }
           setDealerSecret(snapshot.data() as FirestoreDealerSecret);
         } else {
           setDealerSecret(null);
@@ -401,71 +555,84 @@ export function usePokerRoom() {
       limit(50)
     );
 
-    const unsubActions = onSnapshot(
-      actionsQuery,
-      async (snapshot) => {
-        if (committingRef.current) return;
-        const currRoom = roomDocRef.current;
-        const currSecret = dealerSecretRef.current;
-        if (!currRoom || currRoom.status !== 'PLAYING' || !currRoom.game || !currSecret) {
-          return;
-        }
+    const processActionSnapshot = async (snapshot: QuerySnapshot) => {
+      if (committingRef.current) {
+        pendingActionsSnapRef.current = snapshot;
+        return;
+      }
 
-        const pendingDocs = snapshot.docs
-          .filter((d) => !processedActionsRef.current.has(d.id))
-          .sort((a, b) => a.id.localeCompare(b.id));
+      const currRoom = roomDocRef.current;
+      const currSecret = dealerSecretRef.current;
+      if (!currRoom || currRoom.status !== 'PLAYING' || !currRoom.game || !currSecret) {
+        return;
+      }
 
-        if (pendingDocs.length === 0) return;
+      const pendingDocs = snapshot.docs
+        .filter((d) => !processedActionsRef.current.has(d.id))
+        .sort((a, b) => a.id.localeCompare(b.id));
 
-        committingRef.current = true;
-        try {
-          let workingGame = reconstructFullGame(currRoom.game, currSecret);
-          let workingMembers = [...currRoom.members];
-          const deletedIds: string[] = [];
+      if (pendingDocs.length === 0) return;
 
-          for (const actionDoc of pendingDocs) {
-            processedActionsRef.current.add(actionDoc.id);
-            deletedIds.push(actionDoc.id);
-            const act = actionDoc.data() as FirestoreActionDoc;
+      committingRef.current = true;
+      try {
+        let workingGame = reconstructFullGame(currRoom.game, currSecret);
+        let workingMembers = [...currRoom.members];
+        const deletedIds: string[] = [];
 
-            if (act.type === 'leave') {
-              workingMembers = workingMembers.map((m) =>
-                m.uid === act.uid ? { ...m, connected: false } : m
+        for (const actionDoc of pendingDocs) {
+          processedActionsRef.current.add(actionDoc.id);
+          deletedIds.push(actionDoc.id);
+          const act = actionDoc.data() as FirestoreActionDoc;
+
+          if (act.type === 'leave') {
+            workingMembers = workingMembers.map((m) =>
+              m.uid === act.uid ? { ...m, connected: false } : m
+            );
+            const target = workingGame.players.find((p) => p.id === act.seatIndex);
+            if (target) {
+              const updatedPlayers = workingGame.players.map((p) =>
+                p.id === act.seatIndex
+                  ? { ...p, connected: false, chips: 0, eliminated: true }
+                  : p
               );
-              const target = workingGame.players.find((p) => p.id === act.seatIndex);
-              if (target) {
-                const updatedPlayers = workingGame.players.map((p) =>
-                  p.id === act.seatIndex
-                    ? { ...p, connected: false, chips: 0, eliminated: true }
-                    : p
-                );
-                workingGame = { ...workingGame, players: updatedPlayers };
-                if (
-                  !target.folded &&
-                  workingGame.players[workingGame.activePlayerIndex]?.id === target.id
-                ) {
-                  workingGame = applyPlayerAction(workingGame, target.id, { type: 'fold' });
-                }
-              }
-            } else {
-              const member = workingMembers.find((m) => m.uid === act.uid);
-              if (member && member.seatIndex === act.seatIndex) {
-                const playerAction: PlayerAction =
-                  act.type === 'raise'
-                    ? { type: 'raise', amount: Number(act.amount ?? 0) }
-                    : { type: act.type };
-                workingGame = applyPlayerAction(workingGame, member.seatIndex, playerAction);
+              workingGame = { ...workingGame, players: updatedPlayers };
+              if (
+                !target.folded &&
+                workingGame.players[workingGame.activePlayerIndex]?.id === target.id
+              ) {
+                workingGame = applyPlayerAction(workingGame, target.id, { type: 'fold' });
               }
             }
+          } else {
+            const member = workingMembers.find((m) => m.uid === act.uid);
+            if (member && member.seatIndex === act.seatIndex) {
+              const playerAction: PlayerAction =
+                act.type === 'raise'
+                  ? { type: 'raise', amount: Number(act.amount ?? 0) }
+                  : { type: act.type };
+              workingGame = applyPlayerAction(workingGame, member.seatIndex, playerAction);
+            }
           }
-
-          await commitHostGameState(currentRoomCode, currRoom, workingGame, {
-            membersOverride: workingMembers,
-            deleteActionIds: deletedIds,
-          });
-        } finally {
-          committingRef.current = false;
         }
+
+        await commitHostGameState(currentRoomCode, currRoom, workingGame, {
+          membersOverride: workingMembers,
+          deleteActionIds: deletedIds,
+        });
+      } finally {
+        committingRef.current = false;
+        const queued = pendingActionsSnapRef.current;
+        pendingActionsSnapRef.current = null;
+        if (queued) {
+          void processActionSnapshot(queued);
+        }
+      }
+    };
+
+    const unsubActions = onSnapshot(
+      actionsQuery,
+      (snapshot) => {
+        void processActionSnapshot(snapshot);
       },
       (err) => {
         handleFirestoreError(err, OperationType.LIST, actionsPath);
@@ -496,7 +663,9 @@ export function usePokerRoom() {
       }
       const fullGame = reconstructFullGame(currRoom.game, currSecret);
       const nextGame = advanceStreetTransition(fullGame);
-      await commitHostGameState(currentRoomCode, currRoom, nextGame);
+      await commitHostGameState(currentRoomCode, currRoom, nextGame, {
+        forceSecretSync: nextGame.deck.length !== fullGame.deck.length,
+      });
     }, delayMs);
 
     return () => window.clearTimeout(timer);
@@ -518,7 +687,9 @@ export function usePokerRoom() {
       }
       const fullGame = reconstructFullGame(currRoom.game, currSecret);
       const nextGame = advanceRunoutStep(fullGame);
-      await commitHostGameState(currentRoomCode, currRoom, nextGame);
+      await commitHostGameState(currentRoomCode, currRoom, nextGame, {
+        forceSecretSync: nextGame.deck.length !== fullGame.deck.length,
+      });
     }, 1250);
 
     return () => window.clearTimeout(timer);
@@ -544,27 +715,6 @@ export function usePokerRoom() {
         return;
       }
 
-      let chosenCode = '';
-      for (let attempt = 0; attempt < 10; attempt++) {
-        const candidate = generateCandidateCode();
-        try {
-          const existing = await getDoc(doc(db, 'rooms', candidate));
-          if (!existing.exists()) {
-            chosenCode = candidate;
-            break;
-          }
-        } catch (err) {
-          setConnecting(false);
-          setErrorMsg('No se pudo verificar disponibilidad de sala.');
-          handleFirestoreError(err, OperationType.GET, `rooms/${candidate}`);
-          return;
-        }
-      }
-
-      if (!chosenCode) {
-        chosenCode = Math.random().toString(36).slice(2, 6).toUpperCase();
-      }
-
       const validStack = startingStack === 2500 ? 2500 : 1000;
       const member: FirestoreMember = {
         uid: user.uid,
@@ -576,26 +726,57 @@ export function usePokerRoom() {
         chips: validStack,
       };
 
-      const roomPath = `rooms/${chosenCode}`;
-      try {
-        await setDoc(doc(db, 'rooms', chosenCode), {
-          code: chosenCode,
+      const avoidCodes = getRecentCodes();
+      let chosenCode = '';
+      let createdDoc: FirestoreRoomDoc | null = null;
+
+      // Creación directa en 1 solo viaje de red (las reglas bloquean sobrescritura ajena)
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const candidate = generateCandidateCode(avoidCodes);
+        avoidCodes.add(candidate);
+        const roomPath = `rooms/${candidate}`;
+        const localRoomDoc: FirestoreRoomDoc = {
+          code: candidate,
           hostUid: user.uid,
           status: 'LOBBY',
           startingStack: validStack,
           memberUids: [user.uid],
           members: [member],
           game: null,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
+        };
+
+        try {
+          await setDoc(doc(db, 'rooms', candidate), {
+            ...localRoomDoc,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          chosenCode = candidate;
+          createdDoc = localRoomDoc;
+          rememberCreatedCode(candidate);
+          break;
+        } catch (err) {
+          if (isPermissionDeniedError(err) && attempt < 4) {
+            continue;
+          }
+          setConnecting(false);
+          setErrorMsg('No se pudo crear la sala.');
+          handleFirestoreError(err, OperationType.CREATE, roomPath);
+          return;
+        }
+      }
+
+      if (!chosenCode || !createdDoc) {
         setConnecting(false);
-        setErrorMsg('No se pudo crear la sala.');
-        handleFirestoreError(err, OperationType.CREATE, roomPath);
+        setErrorMsg('No se pudo generar un código libre. Intenta de nuevo.');
         return;
       }
 
+      // Mostrar sala inmediatamente sin esperar otra vuelta de onSnapshot
+      roomDocRef.current = createdDoc;
+      setRoomDoc(createdDoc);
+      setMyUid(user.uid);
+      setConnecting(false);
       subscribeToRoom(chosenCode, user.uid);
     },
     [subscribeToRoom]
@@ -671,6 +852,11 @@ export function usePokerRoom() {
           handleFirestoreError(err, OperationType.UPDATE, roomPath);
           return;
         }
+        const localJoined: FirestoreRoomDoc = { ...data, members: updatedMembers };
+        roomDocRef.current = localJoined;
+        setRoomDoc(localJoined);
+        setMyUid(user.uid);
+        setConnecting(false);
         subscribeToRoom(code, user.uid);
         return;
       }
@@ -703,10 +889,13 @@ export function usePokerRoom() {
         chips: data.startingStack,
       };
 
+      const nextMemberUids = [...data.memberUids, user.uid];
+      const nextMembers = [...data.members, newMember];
+
       try {
         await updateDoc(roomRef, {
-          memberUids: [...data.memberUids, user.uid],
-          members: [...data.members, newMember],
+          memberUids: nextMemberUids,
+          members: nextMembers,
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
@@ -716,6 +905,15 @@ export function usePokerRoom() {
         return;
       }
 
+      const localJoined: FirestoreRoomDoc = {
+        ...data,
+        memberUids: nextMemberUids,
+        members: nextMembers,
+      };
+      roomDocRef.current = localJoined;
+      setRoomDoc(localJoined);
+      setMyUid(user.uid);
+      setConnecting(false);
       subscribeToRoom(code, user.uid);
     },
     [subscribeToRoom]
@@ -767,7 +965,7 @@ export function usePokerRoom() {
       const myMember = currRoom.members.find((m) => m.uid === uid);
       if (!myMember) return;
 
-      // Host applies own action directly for zero-latency updates
+      // El anfitrión aplica su jugada de forma inmediata y optimista
       if (currRoom.hostUid === uid && dealerSecretRef.current) {
         const fullGame = reconstructFullGame(currRoom.game, dealerSecretRef.current);
         const nextGame = applyPlayerAction(fullGame, myMember.seatIndex, action);
@@ -775,6 +973,27 @@ export function usePokerRoom() {
         await commitHostGameState(currRoom.code, currRoom, nextGame);
         return;
       }
+
+      // El invitado aplica un overlay optimista inmediato para respuesta instantánea en botones
+      const turnToken = getTurnToken(currRoom.game);
+      const localNext = applyPlayerAction(
+        currRoom.game as PokerGameState,
+        myMember.seatIndex,
+        action
+      );
+      if (localNext === currRoom.game) return;
+
+      if (optimisticTimerRef.current !== null) {
+        window.clearTimeout(optimisticTimerRef.current);
+      }
+      setOptimisticOverlay({
+        turnToken,
+        game: sanitizeGameForPublic(localNext),
+      });
+      optimisticTimerRef.current = window.setTimeout(() => {
+        optimisticTimerRef.current = null;
+        setOptimisticOverlay(null);
+      }, 10000);
 
       const actionId = `${String(Date.now()).padStart(14, '0')}_${String(
         ++actionSeqRef.current
@@ -791,11 +1010,12 @@ export function usePokerRoom() {
           createdAt: serverTimestamp(),
         });
       } catch (err) {
+        clearOptimisticOverlay();
         setErrorMsg('No se pudo enviar tu jugada.');
         handleFirestoreError(err, OperationType.CREATE, actionPath);
       }
     },
-    [commitHostGameState]
+    [commitHostGameState, clearOptimisticOverlay]
   );
 
   const dealNextHand = useCallback(async () => {
@@ -872,19 +1092,21 @@ export function usePokerRoom() {
 
     try {
       if (isCurrentHost && remainingMembers.length === 0) {
-        // Last person in room (host): clean up subdocs then delete room
-        for (const m of currRoom.members) {
-          await deleteDoc(doc(db, 'rooms', code, 'hands', m.uid)).catch(() => undefined);
-        }
-        await deleteDoc(doc(db, 'rooms', code, 'secrets', 'dealer')).catch(() => undefined);
+        const cleanups: Array<Promise<unknown>> = [
+          ...currRoom.members.map((m) =>
+            deleteDoc(doc(db, 'rooms', code, 'hands', m.uid)).catch(() => undefined)
+          ),
+          deleteDoc(doc(db, 'rooms', code, 'secrets', 'dealer')).catch(() => undefined),
+        ];
         const actionsSnap = await getDocs(
           query(collection(db, 'rooms', code, 'actions'), where('roomCode', '==', code), limit(50))
         ).catch(() => null);
         if (actionsSnap) {
           for (const d of actionsSnap.docs) {
-            await deleteDoc(d.ref).catch(() => undefined);
+            cleanups.push(deleteDoc(d.ref).catch(() => undefined));
           }
         }
+        await Promise.all(cleanups);
         await deleteDoc(roomRef);
         return;
       }
@@ -912,7 +1134,6 @@ export function usePokerRoom() {
         return;
       }
 
-      // PLAYING status
       if (isCurrentHost && currRoom.game) {
         const nextHost = remainingMembers.find((m) => m.connected) ?? remainingMembers[0];
         const myMember = currRoom.members.find((m) => m.uid === uid);
@@ -1021,7 +1242,7 @@ export function usePokerRoom() {
         const updatedMembers = data.members.map((m) =>
           m.uid === user.uid ? { ...m, connected: true } : m
         );
-        await updateDoc(doc(db, 'rooms', code), {
+        void updateDoc(doc(db, 'rooms', code), {
           members: updatedMembers,
           updatedAt: serverTimestamp(),
         }).catch(() => undefined);
@@ -1045,6 +1266,15 @@ export function usePokerRoom() {
     const myMember = roomDoc.members.find((m) => m.uid === myUid);
     const mySeatIndex = myMember?.seatIndex ?? 0;
 
+    let baseGame: SanitizedPokerGameState | null = roomDoc.game ?? null;
+    if (
+      baseGame &&
+      optimisticOverlay &&
+      getTurnToken(baseGame) === optimisticOverlay.turnToken
+    ) {
+      baseGame = optimisticOverlay.game;
+    }
+
     const membersView: RoomMemberView[] = [...roomDoc.members]
       .sort((a, b) => a.seatIndex - b.seatIndex)
       .map((m) => ({
@@ -1053,12 +1283,12 @@ export function usePokerRoom() {
         initial: m.initial,
         connected: m.connected,
         isHost: m.uid === roomDoc.hostUid,
-        chips: roomDoc.game
-          ? roomDoc.game.players.find((p) => p.id === m.seatIndex)?.chips ?? m.chips
+        chips: baseGame
+          ? baseGame.players.find((p) => p.id === m.seatIndex)?.chips ?? m.chips
           : m.chips,
       }));
 
-    let mergedGame: SanitizedPokerGameState | null = roomDoc.game ?? null;
+    let mergedGame: SanitizedPokerGameState | null = baseGame;
     if (mergedGame && myHand && myHand.handNumber === mergedGame.handNumber) {
       mergedGame = {
         ...mergedGame,
@@ -1083,13 +1313,14 @@ export function usePokerRoom() {
       members: membersView,
       game: mergedGame,
     };
-  }, [roomDoc, myUid, myHand]);
+  }, [roomDoc, myUid, myHand, optimisticOverlay]);
 
   return {
     room,
     connecting,
     errorMsg,
     clearError: () => setErrorMsg(null),
+    prewarmAuth,
     createRoom,
     joinRoom,
     startGame,

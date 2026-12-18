@@ -32,6 +32,28 @@ export type BotStyle = 'calm' | 'balanced' | 'intuitive';
 
 export type SpadeRating = 0 | 1 | 2 | 3 | 4 | 5;
 
+export type BotStrategyId =
+  | 'tight_disciplined'
+  | 'balanced_zen'
+  | 'intuitive_pressure'
+  | 'analytical_fold'
+  | 'pot_control'
+  | 'loose_aggressive'
+  | 'bluff_illusionist'
+  | 'unpredictable_gambler'
+  | 'math_pure'
+  | 'positional_hunter'
+  | 'adaptive_observer'
+  | 'calling_station'
+  | 'trap_slowplay'
+  | 'stack_guardian'
+  | 'semi_bluff_creative'
+  | 'classic_veteran'
+  | 'math_precise'
+  | 'extreme_aggro'
+  | 'selective_opportunist'
+  | 'chameleon_tactical';
+
 export interface BotAttributes {
   agresividad: SpadeRating;
   riesgo: SpadeRating; // Preferencia por reducir riesgos (mayor = más cauteloso)
@@ -40,14 +62,34 @@ export interface BotAttributes {
   analitico: SpadeRating;
 }
 
+export interface BotPersonality extends BotAttributes {
+  strategy: BotStrategyId;
+}
+
+export interface DifficultyConfig {
+  level: Difficulty;
+  label: string;
+  equitySimulations: number;
+  rangeReadingQuality: number;
+  opponentReadQuality: number;
+  probabilityAccuracy: number;
+  adaptationQuality: number;
+  betSizingQuality: number;
+  evaluationNoise: number;
+  mistakeRate: number;
+  bluffSpotSelection: number;
+}
+
 export interface BotProfile {
   id: string;
   name: string;
   initial: string;
   archetype: string;
   bio: string;
-  difficulty: Difficulty;
+  strategy: BotStrategyId;
+  personality: BotPersonality;
   attributes: BotAttributes;
+  difficulty?: Difficulty;
 }
 
 export interface PlayerStats {
@@ -55,6 +97,22 @@ export interface PlayerStats {
   aggressiveActions: number;
   calls: number;
   folds: number;
+  checks?: number;
+  vpipOpportunities?: number;
+  vpipHands?: number;
+  pfrOpportunities?: number;
+  pfrHands?: number;
+  threeBetOpportunities?: number;
+  threeBets?: number;
+  foldToThreeBetOpportunities?: number;
+  foldToThreeBets?: number;
+  cbetOpportunities?: number;
+  cbets?: number;
+  foldToCbetOpportunities?: number;
+  foldToCbets?: number;
+  showdownsReached?: number;
+  bluffAttempts?: number;
+  bluffShowdowns?: number;
 }
 
 export type LastActionType =
@@ -68,6 +126,17 @@ export type LastActionType =
   | 'Ciega G.'
   | null;
 
+export interface PlayerHandFlags {
+  vpipOpp?: boolean;
+  vpipDone?: boolean;
+  pfrOpp?: boolean;
+  pfrDone?: boolean;
+  threeBetOpp?: boolean;
+  foldToThreeBetOpp?: boolean;
+  foldToCbetOpp?: boolean;
+  aggressiveOnLaterStreets?: boolean;
+}
+
 export interface Player {
   id: number;
   name: string;
@@ -76,6 +145,7 @@ export interface Player {
   style?: BotStyle;
   botProfile?: BotProfile;
   stats?: PlayerStats;
+  handFlags?: PlayerHandFlags;
   chips: number;
   holeCards: Card[];
   hasHiddenCards?: boolean;
@@ -130,6 +200,11 @@ export interface PokerGameState {
   statusNote: string;
   difficulty?: Difficulty;
   awaitingNextStreet?: boolean;
+  preflopRaiseCount?: number;
+  preflopAggressorId?: number | null;
+  openRaiserId?: number | null;
+  flopBetCount?: number;
+  cbetActive?: boolean;
 }
 
 export type PlayerAction =
