@@ -243,7 +243,7 @@ export default function App() {
   // Solo mode pause between end of betting round and next card reveal
   useEffect(() => {
     if (screen !== 'SOLO' || !soloGame.awaitingNextStreet) return;
-    const delayMs = soloGame.phase === 'RIVER' ? 850 : 1050;
+    const delayMs = soloGame.phase === 'RIVER' ? 1250 : 1400;
     const timer = window.setTimeout(() => {
       setSoloGame((prev) => advanceStreetTransition(prev));
     }, delayMs);

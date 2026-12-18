@@ -1435,6 +1435,15 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                       <span className="text-[11px] font-medium text-[#4D6953] dark:text-[#86A98D] shrink-0">
                         Tu turno
                       </span>
+                    ) : me.lastAction &&
+                      me.lastAction !== 'Ciega P.' &&
+                      me.lastAction !== 'Ciega G.' &&
+                      game.phase !== 'SHOWDOWN' &&
+                      game.phase !== 'IDLE' &&
+                      game.phase !== 'SESSION_OVER' ? (
+                      <span className="text-[11px] font-medium text-[#4D6953] dark:text-[#86A98D] shrink-0 animate-soft-fade">
+                        {me.lastAction === 'Retirarse' ? 'Retirado' : me.lastAction}
+                      </span>
                     ) : me.folded ? (
                       <span className="text-[11px] text-[#9B9B96] dark:text-[#767670] shrink-0">
                         Retirado

@@ -1,0 +1,194 @@
+{
+  "entities": {
+    "Room": {
+      "title": "Room",
+      "description": "Public multiplayer poker table room state with bounded members and sanitized game view (no deck or secret hole cards).",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 8,
+          "pattern": "^[A-Z0-9]{4,8}$",
+          "description": "Unique uppercase alphanumeric room code matching document ID."
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the current room host."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["LOBBY", "PLAYING"],
+          "description": "Current room lifecycle phase."
+        },
+        "startingStack": {
+          "type": "number",
+          "description": "Initial chip stack for each seated player (1000 or 2500)."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Bounded list (max 6) of participant Firebase Auth UIDs."
+        },
+        "members": {
+          "type": "array",
+          "description": "Bounded list (max 6) of seated player summaries."
+        },
+        "game": {
+          "type": "object",
+          "description": "Optional sanitized poker game state (null in LOBBY)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the room was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest room update."
+        }
+      },
+      "required": [
+        "code",
+        "hostUid",
+        "status",
+        "startingStack",
+        "memberUids",
+        "members",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoomHand": {
+      "title": "RoomHand",
+      "description": "Private two-card hole hand dealt to a single participant, isolated per player UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Owner Firebase Auth UID."
+        },
+        "roomCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 8,
+          "pattern": "^[A-Z0-9]{4,8}$",
+          "description": "Parent room code."
+        },
+        "handNumber": {
+          "type": "number",
+          "description": "Current hand number."
+        },
+        "holeCards": {
+          "type": "array",
+          "description": "Bounded array (max 2) of Card objects belonging only to this player."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest deal."
+        }
+      },
+      "required": ["uid", "roomCode", "handNumber", "holeCards", "updatedAt"]
+    },
+    "RoomDealerSecret": {
+      "title": "RoomDealerSecret",
+      "description": "Host-only dealer state holding the remaining shuffled deck and full unmasked player hands.",
+      "type": "object",
+      "properties": {
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Host Firebase Auth UID authorized to deal and advance streets."
+        },
+        "roomCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 8,
+          "pattern": "^[A-Z0-9]{4,8}$",
+          "description": "Parent room code."
+        },
+        "handNumber": {
+          "type": "number",
+          "description": "Current hand number."
+        },
+        "deck": {
+          "type": "array",
+          "description": "Remaining cards in deck (max 52)."
+        },
+        "fullPlayers": {
+          "type": "array",
+          "description": "Unmasked player states including hole cards (max 6)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest dealer update."
+        }
+      },
+      "required": ["hostUid", "roomCode", "handNumber", "deck", "fullPlayers", "updatedAt"]
+    },
+    "RoomAction": {
+      "title": "RoomAction",
+      "description": "Queued player action or leave signal submitted by a seated room member for host validation and resolution.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Author Firebase Auth UID."
+        },
+        "roomCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 8,
+          "pattern": "^[A-Z0-9]{4,8}$",
+          "description": "Parent room code."
+        },
+        "seatIndex": {
+          "type": "number",
+          "description": "Player seat index (0-5)."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["fold", "check", "call", "raise", "leave"],
+          "description": "Action verb requested by the seated player."
+        },
+        "amount": {
+          "type": "number",
+          "description": "Optional target bet amount for raise actions."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when action was submitted."
+        }
+      },
+      "required": ["uid", "roomCode", "seatIndex", "type", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/Room" },
+      "description": "Shared multiplayer poker room document containing sanitized public game state and bounded member list."
+    },
+    "/rooms/{roomCode}/hands/{playerUid}": {
+      "schema": { "$ref": "#/entities/RoomHand" },
+      "description": "Private hole cards per player UID, readable only by that player or the room host."
+    },
+    "/rooms/{roomCode}/secrets/{secretId}": {
+      "schema": { "$ref": "#/entities/RoomDealerSecret" },
+      "description": "Host-only dealer deck and unmasked hands document (secretId = 'dealer')."
+    },
+    "/rooms/{roomCode}/actions/{actionId}": {
+      "schema": { "$ref": "#/entities/RoomAction" },
+      "description": "Player turn actions and leave signals processed by the room host."
+    }
+  }
+}

@@ -341,7 +341,8 @@ export function startNextHand(
 }
 
 function resolveFoldWin(state: PokerGameState, players: Player[]): PokerGameState {
-  const winner = players.find((p) => !p.eliminated && !p.folded);
+  const cleanedPlayers = players.map((p) => ({ ...p, bet: 0 }));
+  const winner = cleanedPlayers.find((p) => !p.eliminated && !p.folded);
   if (!winner) return state;
 
   winner.chips += state.pot;
@@ -358,7 +359,7 @@ function resolveFoldWin(state: PokerGameState, players: Player[]): PokerGameStat
   return {
     ...state,
     phase: 'SHOWDOWN',
-    players,
+    players: cleanedPlayers,
     activePlayerIndex: -1,
     awaitingNextStreet: false,
     winners: [summary],
@@ -595,6 +596,11 @@ export function advanceStreetTransition(state: PokerGameState): PokerGameState {
     awaitingNextStreet: false,
   };
 
+  const remaining = baseState.players.filter((p) => !p.eliminated && !p.folded);
+  if (remaining.length === 1) {
+    return resolveFoldWin(baseState, baseState.players);
+  }
+
   if (baseState.phase === 'RIVER') {
     return resolveShowdown(baseState);
   }
@@ -727,7 +733,11 @@ export function applyPlayerAction(
 
   const remaining = players.filter((p) => !p.eliminated && !p.folded);
   if (remaining.length === 1) {
-    return resolveFoldWin(nextState, players);
+    return {
+      ...nextState,
+      activePlayerIndex: -1,
+      awaitingNextStreet: true,
+    };
   }
 
   const canActPlayers = players.filter((p) => !p.eliminated && !p.folded && !p.allIn);

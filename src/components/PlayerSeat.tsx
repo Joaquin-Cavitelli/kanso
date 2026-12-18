@@ -247,8 +247,31 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
                 +${wonAmount.toLocaleString('es-ES')}
               </span>
             </div>
-          ) : player.bet > 0 ? (
-            <PokerChip amount={player.bet} tone="sage" size="sm" label="$" />
+          ) : player.bet > 0 ||
+            (player.lastAction &&
+              player.lastAction !== 'Ciega P.' &&
+              player.lastAction !== 'Ciega G.') ? (
+            <div className="inline-flex items-center gap-1.5 max-w-full">
+              {player.bet > 0 && (
+                <PokerChip amount={player.bet} tone="sage" size="sm" label="$" />
+              )}
+              {player.lastAction &&
+                player.lastAction !== 'Ciega P.' &&
+                player.lastAction !== 'Ciega G.' && (
+                  <span
+                    className={`text-[11px] truncate animate-soft-fade ${
+                      player.lastAction === 'Pasar' ||
+                      player.lastAction === 'Igualar' ||
+                      player.lastAction === 'Retirarse' ||
+                      player.lastAction === 'Todo'
+                        ? 'font-medium text-[#4D6953] dark:text-[#86A98D]'
+                        : 'font-normal text-[#787873] dark:text-[#9E9E98]'
+                    }`}
+                  >
+                    {player.lastAction}
+                  </span>
+                )}
+            </div>
           ) : player.lastAction ? (
             <span className="text-[11px] font-normal text-[#787873] dark:text-[#9E9E98] animate-soft-fade">
               {player.lastAction}

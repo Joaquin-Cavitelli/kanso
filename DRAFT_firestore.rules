@@ -1,0 +1,262 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net: Deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 8 && code.matches('^[A-Z0-9]{4,8}$');
+    }
+
+    function isValidRoom(data, roomCode) {
+      return data.keys().hasAll(['code', 'hostUid', 'status', 'startingStack', 'memberUids', 'members', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'hostUid', 'status', 'startingStack', 'memberUids', 'members', 'game', 'createdAt', 'updatedAt'])
+        && data.code is string
+        && data.code == roomCode
+        && isValidRoomCode(data.code)
+        && data.hostUid is string
+        && data.hostUid.size() >= 1
+        && data.hostUid.size() <= 128
+        && data.status in ['LOBBY', 'PLAYING']
+        && data.startingStack is number
+        && data.startingStack in [1000, 2500]
+        && data.memberUids is list
+        && data.memberUids.size() >= 1
+        && data.memberUids.size() <= 6
+        && data.memberUids[0] is string
+        && data.memberUids[0].size() <= 128
+        && data.hostUid in data.memberUids
+        && data.members is list
+        && data.members.size() >= 1
+        && data.members.size() <= 6
+        && data.members[0] is map
+        && (!('game' in data) || data.game == null || data.game is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHand(data, roomCode, playerUid) {
+      return data.keys().hasAll(['uid', 'roomCode', 'handNumber', 'holeCards', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'roomCode', 'handNumber', 'holeCards', 'updatedAt'])
+        && data.uid is string
+        && data.uid == playerUid
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.roomCode is string
+        && data.roomCode == roomCode
+        && isValidRoomCode(data.roomCode)
+        && data.handNumber is number
+        && data.handNumber >= 0
+        && data.holeCards is list
+        && data.holeCards.size() <= 2
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDealerSecret(data, roomCode) {
+      return data.keys().hasAll(['hostUid', 'roomCode', 'handNumber', 'deck', 'fullPlayers', 'updatedAt'])
+        && data.keys().hasOnly(['hostUid', 'roomCode', 'handNumber', 'deck', 'fullPlayers', 'updatedAt'])
+        && data.hostUid is string
+        && data.hostUid.size() >= 1
+        && data.hostUid.size() <= 128
+        && data.roomCode is string
+        && data.roomCode == roomCode
+        && isValidRoomCode(data.roomCode)
+        && data.handNumber is number
+        && data.handNumber >= 0
+        && data.deck is list
+        && data.deck.size() <= 52
+        && data.fullPlayers is list
+        && data.fullPlayers.size() <= 6
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoomAction(data, roomCode) {
+      return data.keys().hasAll(['uid', 'roomCode', 'seatIndex', 'type', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'roomCode', 'seatIndex', 'type', 'amount', 'createdAt'])
+        && data.uid is string
+        && data.uid == request.auth.uid
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.roomCode is string
+        && data.roomCode == roomCode
+        && isValidRoomCode(data.roomCode)
+        && data.seatIndex is number
+        && data.seatIndex >= 0
+        && data.seatIndex <= 5
+        && data.type in ['fold', 'check', 'call', 'raise', 'leave']
+        && (!('amount' in data) || (data.amount is number && data.amount >= 0 && data.amount <= 1000000))
+        && data.createdAt == request.time;
+    }
+
+    function roomDoc(roomCode) {
+      return get(/databases/$(database)/documents/rooms/$(roomCode));
+    }
+
+    function isRoomHostById(roomCode) {
+      return exists(/databases/$(database)/documents/rooms/$(roomCode))
+        && roomDoc(roomCode).data.hostUid == request.auth.uid;
+    }
+
+    function isRoomMemberById(roomCode) {
+      return exists(/databases/$(database)/documents/rooms/$(roomCode))
+        && request.auth.uid in roomDoc(roomCode).data.memberUids;
+    }
+
+    // 3. Rooms Collection
+    match /rooms/{roomCode} {
+      allow get: if isSignedIn() && isValidRoomCode(roomCode);
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidRoomCode(roomCode)
+        && isValidRoom(incoming(), roomCode)
+        && incoming().hostUid == request.auth.uid
+        && incoming().status == 'LOBBY'
+        && incoming().memberUids.size() == 1
+        && incoming().members.size() == 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidRoomCode(roomCode)
+        && isValidRoom(incoming(), roomCode)
+        && incoming().code == existing().code
+        && incoming().startingStack == existing().startingStack
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Room Host manages table state, hands, and host handoff
+          (
+            existing().hostUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'members', 'memberUids', 'game', 'hostUid', 'updatedAt'])
+          )
+          ||
+          // Tier 2a: Join LOBBY room (append self to memberUids & members)
+          (
+            existing().status == 'LOBBY'
+            && existing().members.size() < 6
+            && !(request.auth.uid in existing().memberUids)
+            && (request.auth.uid in incoming().memberUids)
+            && incoming().memberUids.hasAll(existing().memberUids)
+            && incoming().memberUids.size() == existing().memberUids.size() + 1
+            && incoming().members.size() == existing().members.size() + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'members', 'updatedAt'])
+          )
+          ||
+          // Tier 2b: Member leaves in LOBBY (removes self from memberUids & members)
+          (
+            existing().status == 'LOBBY'
+            && existing().hostUid != request.auth.uid
+            && (request.auth.uid in existing().memberUids)
+            && !(request.auth.uid in incoming().memberUids)
+            && incoming().memberUids.size() == existing().memberUids.size() - 1
+            && incoming().members.size() == existing().members.size() - 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'members', 'updatedAt'])
+          )
+          ||
+          // Tier 2c: Existing member updates own connected presence
+          (
+            (request.auth.uid in existing().memberUids)
+            && incoming().memberUids == existing().memberUids
+            && incoming().members.size() == existing().members.size()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['members', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isSignedIn()
+        && isValidRoomCode(roomCode)
+        && existing().hostUid == request.auth.uid;
+
+      // 4. Private Hole Cards per Player
+      match /hands/{playerUid} {
+        allow get: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isValidId(playerUid)
+          && (request.auth.uid == playerUid || isRoomHostById(roomCode));
+        allow list: if false;
+
+        allow create, update: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isValidId(playerUid)
+          && isValidHand(incoming(), roomCode, playerUid)
+          && incoming().updatedAt == request.time
+          && isRoomHostById(roomCode);
+
+        allow delete: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isValidId(playerUid)
+          && isRoomHostById(roomCode);
+      }
+
+      // 5. Host-Only Dealer Secrets
+      match /secrets/{secretId} {
+        allow get: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isValidId(secretId)
+          && secretId == 'dealer'
+          && isRoomHostById(roomCode);
+        allow list: if false;
+
+        allow create, update: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isValidId(secretId)
+          && secretId == 'dealer'
+          && isValidDealerSecret(incoming(), roomCode)
+          && incoming().updatedAt == request.time
+          && isRoomHostById(roomCode)
+          && (incoming().hostUid in roomDoc(roomCode).data.memberUids);
+
+        allow delete: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isValidId(secretId)
+          && isRoomHostById(roomCode);
+      }
+
+      // 6. Member Action Queue
+      match /actions/{actionId} {
+        allow get: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isValidId(actionId)
+          && isRoomMemberById(roomCode);
+
+        allow list: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && resource.data.roomCode == roomCode
+          && isRoomHostById(roomCode);
+
+        allow create: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isValidId(actionId)
+          && isValidRoomAction(incoming(), roomCode)
+          && isRoomMemberById(roomCode);
+
+        allow update: if false;
+
+        allow delete: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isValidId(actionId)
+          && isRoomHostById(roomCode);
+      }
+    }
+  }
+}
