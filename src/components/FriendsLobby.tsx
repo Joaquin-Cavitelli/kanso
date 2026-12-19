@@ -188,7 +188,7 @@ export const FriendsLobby: React.FC<FriendsLobbyProps> = ({
                         </span>
                         {m.rankTitle && (
                           <span className="text-[11px] text-[#787873] dark:text-[#9A9A93]">
-                            {m.rankTitle} {m.rankKanji ?? ''}
+                            {m.rankTitle}
                           </span>
                         )}
                         {m.seatIndex === room.mySeatIndex && (

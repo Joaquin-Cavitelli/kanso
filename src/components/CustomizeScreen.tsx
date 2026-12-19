@@ -167,7 +167,7 @@ export const CustomizeScreen: React.FC<CustomizeScreenProps> = ({
               <div className="py-2.5 last:pb-0 flex items-center justify-between gap-3">
                 <span className="text-[#787873] dark:text-[#9A9A93]">Título</span>
                 <span className="font-medium text-[#1A1A1A] dark:text-[#F2F2EE]">
-                  {summary.equippedTitle.title} {summary.equippedTitle.kanji}
+                  {summary.equippedTitle.title}
                 </span>
               </div>
             </div>
@@ -473,9 +473,9 @@ export const CustomizeScreen: React.FC<CustomizeScreenProps> = ({
                     } ${!unlocked ? 'opacity-80' : ''}`}
                   >
                     <div className="flex items-center gap-3.5 min-w-0">
-                      <div className="w-10 h-10 rounded-xl bg-white dark:bg-[#2A2D28] flex items-center justify-center text-[15px] font-medium text-[#4F6D55] dark:text-[#86A98D] shrink-0">
+                      <div className="w-10 h-10 rounded-xl bg-white dark:bg-[#2A2D28] flex items-center justify-center text-[13px] font-semibold tabular-nums text-[#4F6D55] dark:text-[#86A98D] shrink-0">
                         {unlocked ? (
-                          rank.kanji
+                          String(rank.level).padStart(2, '0')
                         ) : (
                           <Award className="w-4 h-4 text-[#9B9B96]" strokeWidth={1.6} />
                         )}
@@ -483,7 +483,7 @@ export const CustomizeScreen: React.FC<CustomizeScreenProps> = ({
                       <div className="flex flex-col min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="text-[14px] font-semibold text-[#1A1A1A] dark:text-[#F2F2EE]">
-                            {rank.title} {rank.kanji}
+                            {rank.title}
                           </span>
                           <span className="text-[11px] text-[#8A8A85] dark:text-[#9A9A93] tabular-nums">
                             {formatLevel(rank.level)}

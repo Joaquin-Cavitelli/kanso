@@ -254,7 +254,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <span className="text-[12px] text-[#4D6953] dark:text-[#86A98D] font-medium tabular-nums">
-                  {summary.currentRank.title} {summary.currentRank.kanji} · {summary.xp.toLocaleString('es-ES')} XP
+                  {summary.currentRank.title} · {summary.xp.toLocaleString('es-ES')} XP
                 </span>
                 <ChevronRight className="w-4 h-4 text-[#8A8A85] dark:text-[#9A9A93]" strokeWidth={1.75} />
               </div>
@@ -400,11 +400,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="flex items-start justify-between gap-3">
                 <div className="flex flex-col gap-0.5 min-w-0">
                   <div className="flex items-baseline gap-2">
-                    <span className="text-[19px] font-semibold tracking-tight uppercase text-[#1A1A1A] dark:text-[#F2F2EE]">
+                    <span className="text-[19px] font-semibold tracking-tight text-[#1A1A1A] dark:text-[#F2F2EE]">
                       {summary.currentRank.title}
-                    </span>
-                    <span className="text-[18px] font-normal text-[#4F6D55] dark:text-[#86A98D]">
-                      {summary.currentRank.kanji}
                     </span>
                   </div>
                   <p className="text-[13px] italic text-[#6E6E6A] dark:text-[#A8A8A2]">
@@ -441,7 +438,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="flex items-center justify-between text-[11.5px] text-[#6E6E6A] dark:text-[#A8A8A2] pt-0.5">
                   {summary.nextRank ? (
                     <span>
-                      Siguiente rango: <strong className="font-medium text-[#1A1A1A] dark:text-[#F2F2EE]">{summary.nextRank.title} {summary.nextRank.kanji}</strong>
+                      Siguiente rango: <strong className="font-medium text-[#1A1A1A] dark:text-[#F2F2EE]">{summary.nextRank.title}</strong>
                     </span>
                   ) : (
                     <span className="font-medium text-[#B8934A] dark:text-[#D4B46E]">
@@ -458,7 +455,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="pt-2 border-t border-[#EAEAE4] dark:border-[#343732] flex items-center justify-between text-[12px]">
                   <span className="text-[#787873] dark:text-[#9A9A93]">Título equipado</span>
                   <span className="font-medium text-[#1A1A1A] dark:text-[#F2F2EE]">
-                    {summary.equippedTitle.title} {summary.equippedTitle.kanji}
+                    {summary.equippedTitle.title}
                   </span>
                 </div>
               )}
@@ -583,7 +580,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
                 <span className="text-[11px] text-[#787873] dark:text-[#9A9A93] text-right truncate max-w-full">
                   {cosmeticTab === 'title'
-                    ? `Título: ${summary.equippedTitle.title} ${summary.equippedTitle.kanji}`
+                    ? `Título: ${summary.equippedTitle.title}`
                     : previewId
                     ? 'Vista previa activa'
                     : 'Equipado actualmente'}
@@ -894,13 +891,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       } ${!unlocked ? 'opacity-80' : ''}`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-8 h-8 rounded-xl bg-white dark:bg-[#1E201D] flex items-center justify-center text-[13px] font-medium text-[#4F6D55] dark:text-[#86A98D] shrink-0">
-                          {unlocked ? rank.kanji : <Award className="w-4 h-4 text-[#9B9B96]" strokeWidth={1.6} />}
+                        <div className="w-8 h-8 rounded-xl bg-white dark:bg-[#1E201D] flex items-center justify-center text-[12px] font-semibold tabular-nums text-[#4F6D55] dark:text-[#86A98D] shrink-0">
+                          {unlocked ? String(rank.level).padStart(2, '0') : <Award className="w-4 h-4 text-[#9B9B96]" strokeWidth={1.6} />}
                         </div>
                         <div className="flex flex-col min-w-0">
                           <div className="flex items-center gap-1.5">
                             <span className="text-[13.5px] font-semibold text-[#1A1A1A] dark:text-[#F2F2EE]">
-                              {rank.title} {rank.kanji}
+                              {rank.title}
                             </span>
                             <span className="text-[10.5px] text-[#8A8A85] dark:text-[#9A9A93] tabular-nums">
                               {formatLevel(rank.level)}

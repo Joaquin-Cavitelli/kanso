@@ -1577,7 +1577,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                         {me.name}
                       </span>
                       <span className="text-[11px] font-normal text-[#8A8A85] dark:text-[#9A9A93] truncate shrink-0">
-                        {me.rankTitle ?? equippedTitle.title} {me.rankKanji ?? equippedTitle.kanji}
+                        {me.rankTitle ?? equippedTitle.title}
                       </span>
                     </div>
 
@@ -1672,7 +1672,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                       {me.name}
                     </span>
                     <span className="text-[11px] font-normal text-[#8A8A85] dark:text-[#9A9A93] shrink-0">
-                      {me.rankTitle ?? equippedTitle.title} {me.rankKanji ?? equippedTitle.kanji}
+                      {me.rankTitle ?? equippedTitle.title}
                     </span>
                   </div>
 

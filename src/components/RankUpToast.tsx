@@ -42,7 +42,7 @@ export const RankUpToast: React.FC<RankUpToastProps> = ({ notice, onDismiss }) =
           <div className="flex flex-col min-w-0">
             <div className="flex items-baseline gap-1.5">
               <span className="text-[13px] font-semibold text-[#1A1A1A] dark:text-[#F2F2EE] truncate">
-                Nuevo rango: {notice.rank.title} {notice.rank.kanji}
+                Nuevo rango: {notice.rank.title}
               </span>
             </div>
             <span className="text-[11.5px] text-[#6E6E6A] dark:text-[#A8A8A2] truncate">

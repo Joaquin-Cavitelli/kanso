@@ -8,8 +8,17 @@ export const PROGRESSION_STORAGE_KEY = 'kanso_progression_v1';
 export const XP_CONFIG = {
   matchCompletion: 30,
   matchVictoryBonus: 100,
-  threePlusBotsVictoryBonus: 30,
-  hardBotsVictoryBonus: 50,
+  perBotVictoryBonus: 20,
+  difficultyVictoryBonus: {
+    easy: 0,
+    normal: 35,
+    hard: 80,
+  },
+  perBotOutlastedBonus: {
+    easy: 10,
+    normal: 15,
+    hard: 20,
+  },
 } as const;
 
 export type RankId =
@@ -32,71 +41,72 @@ export interface RankDefinition {
 }
 
 /**
- * Exactly 8 Japanese ranks with cumulative XP thresholds (Etapa 2).
+ * 8 Spanish poker ranks with cumulative XP thresholds.
+ * Keeps existing RankId keys for compatibility with saved progress and Firestore rules.
  */
 export const RANK_DEFINITIONS: readonly RankDefinition[] = [
   {
     level: 1,
     id: 'deshi',
-    title: 'Deshi',
-    kanji: '弟子',
-    meaning: 'El que comienza',
+    title: 'Novato',
+    kanji: '',
+    meaning: 'Recién sentado en la mesa',
     requiredXp: 0,
   },
   {
     level: 2,
     id: 'monjin',
-    kanji: '門人',
-    title: 'Monjin',
-    meaning: 'El que aprende',
+    title: 'Apostador',
+    kanji: '',
+    meaning: 'El que entra en juego',
     requiredXp: 500,
   },
   {
     level: 3,
     id: 'kohai',
-    kanji: '後輩',
-    title: 'Kohai',
-    meaning: 'El que progresa',
+    title: 'Regular',
+    kanji: '',
+    meaning: 'El que conoce el paño',
     requiredXp: 1500,
   },
   {
     level: 4,
     id: 'senpai',
-    kanji: '先輩',
-    title: 'Senpai',
-    meaning: 'El experimentado',
+    title: 'Estratega',
+    kanji: '',
+    meaning: 'El que lee cada mano',
     requiredXp: 3000,
   },
   {
     level: 5,
     id: 'renshi',
-    kanji: '錬士',
-    title: 'Renshi',
-    meaning: 'El disciplinado',
+    title: 'Mano Firme',
+    kanji: '',
+    meaning: 'El que domina el bote',
     requiredXp: 5000,
   },
   {
     level: 6,
     id: 'kyoshi',
-    kanji: '教士',
-    title: 'Kyoshi',
-    meaning: 'El instructor',
+    title: 'Tiburón',
+    kanji: '',
+    meaning: 'El que impone el ritmo',
     requiredXp: 8000,
   },
   {
     level: 7,
     id: 'hanshi',
-    kanji: '範士',
-    title: 'Hanshi',
-    meaning: 'El maestro ejemplar',
+    title: 'Gran As',
+    kanji: '',
+    meaning: 'El referente de la mesa',
     requiredXp: 12000,
   },
   {
     level: 8,
     id: 'meijin',
-    kanji: '名人',
-    title: 'Meijin',
-    meaning: 'El gran maestro',
+    title: 'Leyenda del Póker',
+    kanji: '',
+    meaning: 'La cima del Texas Hold\'em',
     requiredXp: 18000,
   },
 ] as const;
@@ -560,7 +570,14 @@ export const CARD_FRONT_THEMES: readonly CardFrontThemeDefinition[] = [
 ] as const;
 
 export interface RewardBreakdownItem {
-  key: 'completion' | 'victory' | 'threePlusBots' | 'hardDifficulty';
+  key:
+    | 'completion'
+    | 'victory'
+    | 'perBotBonus'
+    | 'difficultyBonus'
+    | 'outlastedBonus'
+    | 'threePlusBots'
+    | 'hardDifficulty';
   label: string;
   xp: number;
 }
@@ -571,6 +588,7 @@ export interface MatchRewardRecord {
   timestamp: number;
   won: boolean;
   botCount: number;
+  botsEliminated?: number;
   difficulty: Difficulty;
   handsPlayed: number;
   totalXp: number;
@@ -767,23 +785,99 @@ export function createInitialProgressionState(): ProgressionState {
   };
 }
 
+export function calculateMatchXpBreakdown(
+  botCount: number,
+  difficulty: Difficulty,
+  won: boolean,
+  botsEliminated = won ? botCount : 0
+): { breakdown: RewardBreakdownItem[]; totalXp: number } {
+  const safeBots = Math.max(1, Math.min(5, Math.floor(botCount)));
+  const safeDiff: Difficulty =
+    difficulty === 'easy' || difficulty === 'normal' || difficulty === 'hard'
+      ? difficulty
+      : 'normal';
+  const maxOutlasted = Math.max(0, safeBots - 1);
+  const safeEliminated = won
+    ? safeBots
+    : Math.max(0, Math.min(maxOutlasted, Math.floor(botsEliminated)));
+
+  const breakdown: RewardBreakdownItem[] = [
+    {
+      key: 'completion',
+      label: 'Completar la mesa',
+      xp: XP_CONFIG.matchCompletion,
+    },
+  ];
+
+  if (won) {
+    breakdown.push({
+      key: 'victory',
+      label: 'Ganar la mesa',
+      xp: XP_CONFIG.matchVictoryBonus,
+    });
+    breakdown.push({
+      key: 'perBotBonus',
+      label: safeBots === 1 ? '1 rival derrotado' : `${safeBots} rivales derrotados`,
+      xp: safeBots * XP_CONFIG.perBotVictoryBonus,
+    });
+
+    const diffBonus = XP_CONFIG.difficultyVictoryBonus[safeDiff];
+    if (diffBonus > 0) {
+      breakdown.push({
+        key: 'difficultyBonus',
+        label:
+          safeDiff === 'hard'
+            ? 'Dificultad profesional'
+            : 'Dificultad intermedia',
+        xp: diffBonus,
+      });
+    }
+  } else if (safeEliminated > 0) {
+    const perBotXp = XP_CONFIG.perBotOutlastedBonus[safeDiff];
+    const remaining = safeBots - safeEliminated;
+    breakdown.push({
+      key: 'outlastedBonus',
+      label:
+        safeEliminated === 1
+          ? `Superaste a 1 rival (${remaining} en mesa)`
+          : `Superaste a ${safeEliminated} rivales (${remaining} en mesa)`,
+      xp: safeEliminated * perBotXp,
+    });
+  }
+
+  const totalXp = breakdown.reduce((sum, item) => sum + item.xp, 0);
+  return { breakdown, totalXp };
+}
+
 function isValidRecord(r: unknown): r is MatchRewardRecord {
   if (!r || typeof r !== 'object') return false;
   const rec = r as Partial<MatchRewardRecord>;
   if (typeof rec.matchId !== 'string' || !rec.matchId) return false;
   if (typeof rec.totalXp !== 'number' || !Number.isFinite(rec.totalXp)) return false;
-  if (rec.totalXp < XP_CONFIG.matchCompletion || rec.totalXp > 210) return false;
   if (typeof rec.won !== 'boolean') return false;
   if (typeof rec.botCount !== 'number' || rec.botCount < 1 || rec.botCount > 5) return false;
   if (rec.difficulty !== 'easy' && rec.difficulty !== 'normal' && rec.difficulty !== 'hard') {
     return false;
   }
-  const expectedXp =
-    XP_CONFIG.matchCompletion +
-    (rec.won ? XP_CONFIG.matchVictoryBonus : 0) +
-    (rec.won && rec.botCount >= 3 ? XP_CONFIG.threePlusBotsVictoryBonus : 0) +
-    (rec.won && rec.difficulty === 'hard' ? XP_CONFIG.hardBotsVictoryBonus : 0);
-  return rec.totalXp === expectedXp;
+  const eliminated =
+    typeof rec.botsEliminated === 'number' && Number.isFinite(rec.botsEliminated)
+      ? Math.max(0, Math.min(rec.botCount, Math.floor(rec.botsEliminated)))
+      : rec.won
+      ? rec.botCount
+      : 0;
+  const { totalXp: expectedNewXp } = calculateMatchXpBreakdown(
+    rec.botCount,
+    rec.difficulty,
+    rec.won,
+    eliminated
+  );
+  // Keep validating previously stored legacy records so players don't lose earned XP
+  const expectedLegacyXp =
+    30 +
+    (rec.won ? 100 : 0) +
+    (rec.won && rec.botCount >= 3 ? 30 : 0) +
+    (rec.won && rec.difficulty === 'hard' ? 50 : 0);
+  return rec.totalXp === expectedNewXp || rec.totalXp === expectedLegacyXp;
 }
 
 /**
@@ -1009,6 +1103,7 @@ export function evaluateSoloMatchCompletion(
   reason?: string;
   won: boolean;
   botCount: number;
+  botsEliminated: number;
   difficulty: Difficulty;
   breakdown: RewardBreakdownItem[];
   totalXp: number;
@@ -1019,6 +1114,7 @@ export function evaluateSoloMatchCompletion(
       reason: 'La partida no ha finalizado.',
       won: false,
       botCount: 0,
+      botsEliminated: 0,
       difficulty: 'normal',
       breakdown: [],
       totalXp: 0,
@@ -1031,6 +1127,7 @@ export function evaluateSoloMatchCompletion(
       reason: 'Partida sin manos completadas.',
       won: false,
       botCount: 0,
+      botsEliminated: 0,
       difficulty: 'normal',
       breakdown: [],
       totalXp: 0,
@@ -1045,6 +1142,7 @@ export function evaluateSoloMatchCompletion(
       reason: 'Solo se premian mesas contra bots.',
       won: false,
       botCount: 0,
+      botsEliminated: 0,
       difficulty: 'normal',
       breakdown: [],
       totalXp: 0,
@@ -1061,6 +1159,7 @@ export function evaluateSoloMatchCompletion(
       reason: 'La mesa fue abandonada o quedó incompleta.',
       won: false,
       botCount: bots.length,
+      botsEliminated: 0,
       difficulty: gameState.difficulty ?? 'normal',
       breakdown: [],
       totalXp: 0,
@@ -1075,42 +1174,20 @@ export function evaluateSoloMatchCompletion(
       : 'normal';
 
   const botCount = bots.length;
-  const breakdown: RewardBreakdownItem[] = [
-    {
-      key: 'completion',
-      label: 'Completar la mesa',
-      xp: XP_CONFIG.matchCompletion,
-    },
-  ];
-
-  if (humanWon) {
-    breakdown.push({
-      key: 'victory',
-      label: 'Ganar la mesa',
-      xp: XP_CONFIG.matchVictoryBonus,
-    });
-    if (botCount >= 3) {
-      breakdown.push({
-        key: 'threePlusBots',
-        label: `Victoria ante ${botCount} bots`,
-        xp: XP_CONFIG.threePlusBotsVictoryBonus,
-      });
-    }
-    if (difficulty === 'hard') {
-      breakdown.push({
-        key: 'hardDifficulty',
-        label: 'Rivales en nivel profesional',
-        xp: XP_CONFIG.hardBotsVictoryBonus,
-      });
-    }
-  }
-
-  const totalXp = breakdown.reduce((sum, item) => sum + item.xp, 0);
+  const remainingBots = bots.filter((b) => !b.eliminated && b.chips > 0).length;
+  const botsEliminated = humanWon ? botCount : Math.max(0, botCount - remainingBots);
+  const { breakdown, totalXp } = calculateMatchXpBreakdown(
+    botCount,
+    difficulty,
+    humanWon,
+    botsEliminated
+  );
 
   return {
     valid: true,
     won: humanWon,
     botCount,
+    botsEliminated,
     difficulty,
     breakdown,
     totalXp,
@@ -1185,6 +1262,7 @@ export function grantSoloMatchReward(
     timestamp,
     won: evaluation.won,
     botCount: evaluation.botCount,
+    botsEliminated: evaluation.botsEliminated,
     difficulty: evaluation.difficulty,
     handsPlayed: gameState.handNumber,
     totalXp: evaluation.totalXp,

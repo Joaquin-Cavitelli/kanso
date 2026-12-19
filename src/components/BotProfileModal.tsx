@@ -98,11 +98,8 @@ export const BotProfileModal: React.FC<BotProfileModalProps> = ({
             <div className="flex items-start justify-between gap-2">
               <div className="flex flex-col">
                 <div className="flex items-baseline gap-1.5">
-                  <span className="text-[15px] font-semibold uppercase text-[#1A1A1A] dark:text-[#F2F2EE]">
+                  <span className="text-[15px] font-semibold text-[#1A1A1A] dark:text-[#F2F2EE]">
                     {summary.currentRank.title}
-                  </span>
-                  <span className="text-[15px] text-[#4F6D55] dark:text-[#86A98D]">
-                    {summary.currentRank.kanji}
                   </span>
                 </div>
                 <span className="text-[12px] italic text-[#6E6E6A] dark:text-[#A8A8A2]">
@@ -129,7 +126,7 @@ export const BotProfileModal: React.FC<BotProfileModalProps> = ({
                 </span>
                 <span>
                   {summary.nextRank
-                    ? `Siguiente: ${summary.nextRank.title} ${summary.nextRank.kanji}`
+                    ? `Siguiente: ${summary.nextRank.title}`
                     : 'Rango máximo'}
                 </span>
               </div>

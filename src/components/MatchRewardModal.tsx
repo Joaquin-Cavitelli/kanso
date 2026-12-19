@@ -94,11 +94,8 @@ export const MatchRewardModal: React.FC<MatchRewardModalProps> = ({
         <div className="flex flex-col gap-2">
           <div className="flex items-baseline justify-between gap-2">
             <div className="flex items-baseline gap-1.5">
-              <span className="text-[14px] font-semibold uppercase text-[#1A1A1A] dark:text-[#F2F2EE]">
+              <span className="text-[14px] font-semibold text-[#1A1A1A] dark:text-[#F2F2EE]">
                 {nextSummary.currentRank.title}
-              </span>
-              <span className="text-[14px] text-[#4F6D55] dark:text-[#86A98D]">
-                {nextSummary.currentRank.kanji}
               </span>
             </div>
             <span className="text-[12px] text-[#787873] dark:text-[#9A9A93] tabular-nums">
@@ -123,7 +120,7 @@ export const MatchRewardModal: React.FC<MatchRewardModalProps> = ({
             <span>{nextSummary.currentRank.meaning}</span>
             <span>
               {nextSummary.nextRank
-                ? `Siguiente: ${nextSummary.nextRank.title} ${nextSummary.nextRank.kanji}`
+                ? `Siguiente: ${nextSummary.nextRank.title}`
                 : 'Rango máximo'}
             </span>
           </div>
@@ -139,7 +136,7 @@ export const MatchRewardModal: React.FC<MatchRewardModalProps> = ({
                 </div>
                 <div className="flex flex-col">
                   <span className="text-[12.5px] font-semibold text-[#1A1A1A] dark:text-[#F2F2EE]">
-                    Nuevo rango: {nextSummary.currentRank.title} {nextSummary.currentRank.kanji}
+                    Nuevo rango: {nextSummary.currentRank.title}
                   </span>
                   <span className="text-[11.5px] text-[#6E6E6A] dark:text-[#A8A8A2]">
                     Nivel {String(nextSummary.currentRank.level).padStart(2, '0')} · {nextSummary.currentRank.meaning}

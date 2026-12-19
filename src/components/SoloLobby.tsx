@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { getContextualHandLabel } from '../poker/evaluator';
+import { calculateMatchXpBreakdown, XP_CONFIG } from '../poker/progression';
 import { Difficulty, PokerGameState } from '../poker/types';
 import { PlayingCard } from './PlayingCard';
 
@@ -59,6 +60,22 @@ export const SoloLobby: React.FC<SoloLobbyProps> = ({
   const [difficulty, setDifficulty] = useState<Difficulty>(savedGame?.difficulty ?? 'normal');
   const [opponentCount, setOpponentCount] = useState<number>(
     savedGame ? Math.max(1, Math.min(5, savedGame.players.length - 1)) : 3
+  );
+
+  const victoryRewardPreview = useMemo(
+    () => calculateMatchXpBreakdown(opponentCount, difficulty, true),
+    [opponentCount, difficulty]
+  );
+
+  const maxLossRewardPreview = useMemo(
+    () =>
+      calculateMatchXpBreakdown(
+        opponentCount,
+        difficulty,
+        false,
+        Math.max(0, opponentCount - 1)
+      ),
+    [opponentCount, difficulty]
   );
 
   const savedSummary = useMemo(() => {
@@ -263,6 +280,23 @@ export const SoloLobby: React.FC<SoloLobbyProps> = ({
                   );
                 })}
               </div>
+            </div>
+
+            {/* Dynamic XP reward preview */}
+            <div className="rounded-2xl bg-[#F6F6F3] dark:bg-[#1E201D] px-4 py-3.5 flex items-center justify-between gap-4">
+              <div className="flex flex-col gap-0.5 min-w-0">
+                <span className="text-[13px] font-medium text-[#1A1A1A] dark:text-[#F2F2EE]">
+                  Recompensa al ganar
+                </span>
+                <span className="text-[11.5px] text-[#787873] dark:text-[#9A9A93] tabular-nums">
+                  {opponentCount > 1
+                    ? `Al perder: +${XP_CONFIG.matchCompletion} a +${maxLossRewardPreview.totalXp} XP según posición`
+                    : `Al perder: +${XP_CONFIG.matchCompletion} XP por completar`}
+                </span>
+              </div>
+              <span className="text-[20px] font-semibold tracking-tight text-[#4F6D55] dark:text-[#86A98D] tabular-nums shrink-0">
+                +{victoryRewardPreview.totalXp} XP
+              </span>
             </div>
 
             <button
